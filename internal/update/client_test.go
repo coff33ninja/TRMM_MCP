@@ -116,6 +116,43 @@ func fixtureClient(t *testing.T, tamperArtifact bool) (*Client, []byte, string) 
 	return client, artifactBytes, commit
 }
 
+func TestLatestReleaseSelectsHighestSemVerNotAPIOrder(t *testing.T) {
+	publishedLater := time.Date(2026, 12, 13, 14, 42, 0, 0, time.UTC)
+	publishedEarlier := time.Date(2026, 12, 13, 14, 40, 0, 0, time.UTC)
+	body, err := json.Marshal([]apiRelease{
+		{TagName: "v0.1.0-rc.2.dev.9.1", Prerelease: true, PublishedAt: publishedLater},
+		{TagName: "v0.1.0-rc.2.dev.10.1", Prerelease: true, PublishedAt: publishedEarlier},
+		{TagName: "v0.1.0", Prerelease: false, PublishedAt: publishedLater},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &Client{
+		Repository: DefaultRepository,
+		APIBaseURL: "https://api.github.com",
+		HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path != "/repos/"+DefaultRepository+"/releases" {
+				return response(http.StatusNotFound, nil), nil
+			}
+			return response(http.StatusOK, body), nil
+		})},
+	}
+	got, err := client.latestRelease(context.Background(), "prerelease")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TagName != "v0.1.0-rc.2.dev.10.1" {
+		t.Fatalf("latest prerelease = %q, want highest SemVer v0.1.0-rc.2.dev.10.1", got.TagName)
+	}
+	stable, err := client.latestRelease(context.Background(), "stable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stable.TagName != "v0.1.0" {
+		t.Fatalf("latest stable = %q, want v0.1.0", stable.TagName)
+	}
+}
+
 func TestPlanVerifiesManifestAndSelectsExactPlatformArtifact(t *testing.T) {
 	client, _, commit := fixtureClient(t, false)
 	plan, err := client.Plan(context.Background(), "stable", "windows", "amd64")

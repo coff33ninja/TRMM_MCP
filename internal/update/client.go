@@ -339,6 +339,7 @@ func (c *Client) Stage(ctx context.Context, plan Plan, destination string, appro
 }
 
 func (c *Client) latestRelease(ctx context.Context, channel string) (apiRelease, error) {
+	var latest *apiRelease
 	for page := 1; page <= 10; page++ {
 		endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=100&page=%d", strings.TrimRight(c.APIBaseURL, "/"), c.Repository, page)
 		body, err := c.getContext(ctx, endpoint, "application/vnd.github+json", maxMetadataBytes*10)
@@ -350,16 +351,31 @@ func (c *Client) latestRelease(ctx context.Context, channel string) (apiRelease,
 			return apiRelease{}, fmt.Errorf("decode GitHub releases: %w", err)
 		}
 		for _, release := range releasesList {
-			if release.Draft {
+			if release.Draft || release.Prerelease != (channel == "prerelease") {
 				continue
 			}
-			if (channel == "prerelease") == release.Prerelease {
-				return release, nil
+			// GitHub orders releases by creation time, not SemVer. Concurrent
+			// publishing can therefore put a lower dev build ahead of a higher one.
+			if _, err := releases.CompareVersions(release.TagName, release.TagName); err != nil {
+				continue
+			}
+			if latest == nil {
+				candidate := release
+				latest = &candidate
+				continue
+			}
+			comparison, err := releases.CompareVersions(release.TagName, latest.TagName)
+			if err == nil && comparison > 0 {
+				candidate := release
+				latest = &candidate
 			}
 		}
 		if len(releasesList) < 100 {
 			break
 		}
+	}
+	if latest != nil {
+		return *latest, nil
 	}
 	return apiRelease{}, fmt.Errorf("no %s release found in %s", channel, c.Repository)
 }
