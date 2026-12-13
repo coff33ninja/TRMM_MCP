@@ -48,15 +48,19 @@ func fixture(t *testing.T) (string, string, string, string) {
 }
 
 func TestBuildAddArgs(t *testing.T) {
+	binary, err := filepath.Abs(filepath.Join("Tools", "trmm-mcp.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		id   string
 		want []string
 	}{
-		{"claude-code", []string{"mcp", "add", "--transport", "stdio", "--scope", "user", "trmm-mcp", "--", "C:\\Tools\\trmm-mcp.exe", "-standalone"}},
-		{"codex-cli", []string{"mcp", "add", "trmm-mcp", "--", "C:\\Tools\\trmm-mcp.exe", "-standalone"}},
+		{"claude-code", []string{"mcp", "add", "--transport", "stdio", "--scope", "user", "trmm-mcp", "--", binary, "-standalone"}},
+		{"codex-cli", []string{"mcp", "add", "trmm-mcp", "--", binary, "-standalone"}},
 	}
 	for _, tt := range tests {
-		got, err := BuildAddArgs(tt.id, "trmm-mcp", "C:\\Tools\\trmm-mcp.exe", []string{"-standalone"})
+		got, err := BuildAddArgs(tt.id, "trmm-mcp", binary, []string{"-standalone"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,11 +68,10 @@ func TestBuildAddArgs(t *testing.T) {
 			t.Fatalf("%s args = %#v, want %#v", tt.id, got, tt.want)
 		}
 	}
-	if _, err := BuildAddArgs("unknown", "trmm-mcp", "C:\\Tools\\trmm-mcp.exe", nil); err == nil {
+	if _, err := BuildAddArgs("unknown", "trmm-mcp", binary, nil); err == nil {
 		t.Fatal("unknown adapter should be rejected")
 	}
 }
-
 func TestApplyAndUndoRestoresExactBytes(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	before, _ := os.ReadFile(config)
