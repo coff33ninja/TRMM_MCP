@@ -30,6 +30,9 @@ func run(args []string) error {
 		fmt.Printf("trmm-mcp-update %s\n", version.Version)
 		return nil
 	}
+	if args[0] == "activate" {
+		return runActivate(args[1:])
+	}
 	if args[0] != "check" && args[0] != "plan" && args[0] != "stage" {
 		return usage()
 	}
@@ -98,5 +101,41 @@ func printJSON(value any) error {
 }
 
 func usage() error {
-	return fmt.Errorf("usage: trmm-mcp-update <check|plan|stage|version> [--channel stable|prerelease] [--os OS] [--arch ARCH]; stage also requires --yes and --dest PATH")
+	return fmt.Errorf("usage: trmm-mcp-update <check|plan|stage|activate|version>; stage requires --yes; activate requires --stage-dir PATH --install PATH --yes (Windows portable EXE only)")
+}
+
+func runActivate(args []string) error {
+	fs := flag.NewFlagSet("activate", flag.ContinueOnError)
+	stageDir := fs.String("stage-dir", "", "verified staging directory created by the stage command")
+	installPath := fs.String("install", "", "absolute path to the portable trmm-mcp.exe to replace")
+	yes := fs.Bool("yes", false, "approve replacing the installed executable")
+	timeout := fs.Duration("timeout", 2*time.Minute, "activation verification timeout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected positional arguments")
+	}
+	if !*yes {
+		return fmt.Errorf("activation replaces an executable and requires explicit --yes approval")
+	}
+	if strings.TrimSpace(*stageDir) == "" || strings.TrimSpace(*installPath) == "" {
+		return fmt.Errorf("activate requires --stage-dir and --install")
+	}
+	if *timeout <= 0 {
+		return fmt.Errorf("timeout must be positive")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	result, err := update.ActivatePortable(ctx, update.ActivationRequest{
+		InstallPath: *installPath,
+		StageDir:    *stageDir,
+		Approved:    *yes,
+		Context:     ctx,
+		Verifier:    update.SigstoreVerifier{},
+	})
+	if err != nil {
+		return err
+	}
+	return printJSON(result)
 }

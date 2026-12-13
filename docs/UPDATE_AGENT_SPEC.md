@@ -107,34 +107,31 @@ and requires explicit `--yes` approval. It:
 8. stores the manifest, Sigstore bundle and a staging transaction record;
 9. reports the staged artifact as `staged-not-installed`.
 
-The helper currently stages portable core binaries only. It does not apply the
-update, restart the MCP server, modify package-manager state, or replace the
-running executable. A separate apply approval and rollback implementation
-remain future work.
+The helper stages portable core binaries only. Windows portable activation
+is now available as a separate, explicitly approved CLI operation:
+
+```powershell
+trmm-mcp-update activate --stage-dir <verified-stage-directory> --install <absolute-path-to-portable-trmm-mcp.exe> --yes
+```
+
+Activation re-verifies the staged manifest signature, binds metadata and
+binary hash to the signed manifest, checks the staged executable's embedded
+version and commit, rejects downgrades, and checks that the installed target
+has not changed since preflight. It prepares the replacement beside the
+installed executable, retains a timestamped rollback copy, and verifies the
+new executable after replacement. If post-replacement verification fails, it
+attempts to restore the previous executable and reports any rollback failure.
+
+This first activation implementation is deliberately limited to Windows
+portable EXE installations. It does not restart services or terminate running
+processes. Stop the MCP process/service before activation. If Windows refuses
+to move the executable because it is still in use, activation fails without
+forcing termination. Do not target an MSI-managed installation; MSI updates
+must use the MSI major-upgrade path. Linux/macOS and package-managed updates
+remain outside this activation path.
 
 The current direct-binary format is preferred because it avoids archive
 extraction and reduces the update attack surface.
-
-### Apply and rollback
-
-A future `update_apply` operation must be a separate, explicitly approved
-action. It must:
-
-- refuse downgrades unless the user explicitly requests a rollback;
-- preserve the existing executable and its permissions before replacement;
-- never overwrite user configuration, API keys, AI-client configuration,
-  release history or unrelated files;
-- use an OS-specific atomic replacement strategy;
-- handle running-process locks safely;
-- verify the new binary after replacement;
-- run a bounded health check before declaring success;
-- restore the previous binary if replacement or health verification fails;
-- retain a concise transaction record with old/new versions and hashes.
-
-On Windows, a small helper process may wait for the parent process to exit,
-replace the executable, and restart it. Do not use a shell command assembled
-from user-controlled strings. MSI updates must use the MSI major-upgrade path,
-not overwrite files manually.
 
 On Linux and macOS, use same-filesystem staging and atomic rename where
 supported. Preserve owner, mode and relevant extended attributes. Native
