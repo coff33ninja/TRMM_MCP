@@ -106,6 +106,6 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           version: "v2.20.6"
-          args: release --clean --release-notes="${RUNNER_TEMP}/release-notes.md"
+          args: release --clean --release-notes="${{ runner.temp }}/release-notes.md"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
