@@ -1,0 +1,186 @@
+# TRMM_MCP Security & Engineering Audit
+
+- Audit date: 2026-12-13
+- Repository: `coff33ninja/TRMM_MCP` (private)
+- Working directory: `E:\SCRIPTS\Utilities\TRMM_MCP`
+- Baseline commit: `bb66c68` (`Initial commit: Tactical RMM MCP server`)
+- Scope: current working tree, Go configuration/client/server code, MCP tool registration, tests, build, Git hygiene and HTTP transport.
+- Initial audit was read-only: no source changes, staging, commits or pushes.
+
+## Executive summary
+
+The project builds and its ordinary Go test suite passes. `go vet ./...`, Go formatting inspection and `git diff --check` also passed. The Windows race-test build failed because the Zig/Windows linker could not resolve ThreadSanitizer symbols (`WaitOnAddress`, `WakeByAddressSingle`, `WakeByAddressAll`); this is an environment/toolchain limitation, not evidence of an application race. `govulncheck` is installed and the final scan under Go 1.27.5 reports zero vulnerabilities.
+
+The initial high-risk HTTP exposure and API redirect concerns have been addressed. MCP HTTP routes now support bearer authentication, non-loopback listeners require a strong token, and the API client refuses redirects. Write tools are read-only by default. The vulnerability scan is now clean after updating the Go toolchain and `golang.org/x/sys`; the Windows race-test linker limitation remains.
+
+## Findings register
+
+### SEC-001: HTTP MCP endpoint has no authentication
+
+- Severity: High
+- Area: `cmd/trmm-mcp/main.go`, `runHTTP`
+- Initial evidence: `/mcp` and `/mcp/` were mounted directly without authentication middleware. This has been corrected in Phase 2.
+- Impact: A caller able to reach the endpoint can invoke every exposed MCP tool. With write tools enabled, this may include remote commands, scripts, reboots, updates and service actions, subject to the Tactical API user's permissions.
+- Current mitigation: bearer-token middleware protects `/mcp` and `/mcp/`; non-loopback binds require a token of at least 32 characters. `/healthz` remains public and returns only a liveness response. Loopback binds may omit the token.
+- Remediation completed: added `server.http_auth_token` and `TRMM_HTTP_AUTH_TOKEN`, constant-time bearer-token comparison, non-loopback bind validation, and tests for missing/invalid/valid credentials and bind policy.
+- Status: FIXED in Phase 2.
+
+### SEC-002: API key may be exposed through HTTP redirects
+
+- Severity: High
+- Area: `internal/trmm/client.go`, `New`
+- Initial evidence: The client used `http.Client` without a custom `CheckRedirect`. This has been corrected by disabling automatic redirects.
+- Impact: A compromised or misconfigured API endpoint could redirect a request to another origin and risk forwarding the API key.
+- Remediation: Enforce same-origin redirects (scheme, hostname and effective port) or disable redirects. Add an `httptest` regression test proving a second origin never receives the API key.
+- Status: FIXED in Phase 1.
+
+### SEC-003: Secret/config ignore coverage was weakened
+
+- Severity: Medium
+- Area: `.gitignore`
+- Initial evidence: The earlier working-tree rules omitted `.env`, `.env.local`, `config.toml`, and arbitrary `*.local.toml`. These protections have been restored.
+- Impact: Developers may accidentally stage credentials or machine-specific configuration.
+- Remediation: Restore `.env` and `.env.*` protection (optionally except `.env.example`), `config.toml`, and `*.local.toml`. Verify with `git check-ignore` and confirm no secret-like files are tracked.
+- Status: FIXED in Phase 1.
+
+### SEC-004: Write tools are enabled by default
+
+- Severity: Medium
+- Area: `internal/config/config.go`, `config.example.toml`, `README.md`
+- Initial evidence: `config.Default()` and the example config originally set `AllowWrite: true`. They now default to false.
+- Impact: A fresh setup exposes state-changing operations unless the operator explicitly opts out. This increases the impact of accidental invocation or an exposed MCP endpoint.
+- Remediation: Default to read-only (`false`) in code and generated/example config. Require explicit `allow_write = true` or `TRMM_ALLOW_WRITE=true` to enable write operations. Update tests and documentation.
+- Status: FIXED in Phase 1.
+
+### REL-001: Site agent counts can silently display zero
+
+- Severity: Medium (correctness/reliability)
+- Area: `internal/server/tools_fleet.go`, `toolListSites`
+- Initial evidence: `toolListSites()` ignored `decodeAgentList(ctx)` errors and displayed zero. It now displays `unknown` and a diagnostic note when the count source is unavailable.
+- Impact: Users may mistake unavailable counts for genuinely empty sites.
+- Remediation: Propagate the secondary request error or display counts as unavailable. Add a test where the site request succeeds and the agent request fails.
+- Status: FIXED in Phase 3.
+
+### QA-001: Race detector unavailable in current Windows toolchain
+
+- Severity: Informational
+- Evidence: `go test -race ./...` failed during linking with unresolved ThreadSanitizer Windows symbols from Zig/LLD.
+- Remediation: Run race tests in a supported Linux CI runner or repair/update the Windows C toolchain. Do not treat this as a passing race check.
+- Status: BLOCKED in current Windows toolchain; `go test -race ./...` cannot link because the installed Zig/LLD import libraries lack `WaitOnAddress`, `WakeByAddressSingle` and `WakeByAddressAll`. WSL is not installed. A GitHub Actions Ubuntu workflow has been added to run `go test -race`; its first successful run is pending because the workflow has not yet been pushed.
+
+### QA-002: Dependency vulnerability scan
+
+- Severity: Informational
+- Initial evidence: `govulncheck` was not installed. It has since been installed and run after updating the toolchain and `golang.org/x/sys`.
+- Remediation: Updated Go from 1.27.4 to 1.27.5 and `golang.org/x/sys` from 0.41.0 to 0.44.0. The final `govulncheck ./...` run reported no vulnerabilities.
+- Status: FIXED; final `govulncheck ./...` returned zero vulnerabilities after the Go and `golang.org/x/sys` updates.
+
+## Verified baseline
+
+| Check | Result |
+|---|---|
+| `go test ./...` | PASS |
+| `go vet ./...` | PASS |
+| `go build -trimpath -o NUL ./cmd/trmm-mcp` | PASS |
+| `gofmt -l` across Go files | No files reported |
+| `git diff --check` | PASS |
+| `go test -race ./...` | BLOCKED by Windows Zig/ThreadSanitizer linker symbols |
+| `govulncheck ./...` | PASS; zero vulnerabilities under Go 1.27.5 |
+
+## Phased remediation plan
+
+### Phase 0: Preserve audit record
+
+- [x] Create this audit register in the repository.
+- [x] Keep this file updated as fixes are implemented and verified.
+
+### Phase 1: Safe defaults and API client hardening (COMPLETE)
+
+- [x] SEC-002: Disabled automatic redirects; added cross-origin credential-leak regression test.
+- [x] SEC-003: Restored `.env*`, `config.toml`, `*.local.toml` and secret-file ignore patterns; verified representative paths.
+- [x] SEC-004: Made write tools opt-in by default; updated tests, generated/example config and README.
+- [x] Validation: `go test ./...`, `go vet ./...`, `go build -trimpath -o NUL ./cmd/trmm-mcp`, and `git diff --check` all PASS.
+
+### Phase 2: HTTP transport security (COMPLETE)
+
+- [x] SEC-001: Implemented HTTP bearer-token authentication.
+- [x] Non-loopback listeners require a bearer token of at least 32 characters.
+- [x] Added tests for missing, invalid and valid tokens, short-token rejection and loopback/non-loopback bind policy.
+- [x] Updated generated/example config, README and security notes.
+
+### Phase 3: Fleet reporting correctness (COMPLETE)
+
+- [x] REL-001: Site agent counts now show `unknown` with an explanatory error note when the agent list cannot be retrieved.
+- [x] Added regression test for a successful site response with a failed agent-list request; full validation passed.
+
+### Phase 4: Release readiness
+
+- [x] Run dependency vulnerability scanning; final scan reports zero vulnerabilities.
+- [ ] Run race tests in a supported environment; Windows Zig/LLD linker limitation remains.
+- [x] Reviewed live integration tests (opt-in, credential-gated, 5-minute timeout; write-path test requires explicit `TRMM_LIVE_WRITE=1`) and release script. Fixed the `-Race` build branch so it retains version ldflags; added Ubuntu CI for race tests, vet, build and govulncheck.
+- [x] Re-audited Git status and secret exclusions: no secret-like paths are tracked; `.env.example` is allowed; all representative secret/config paths are ignored.
+- [ ] Only stage, commit or push after explicit operator approval.
+
+## Change-control rules
+
+- Preserve all pre-existing working-tree modifications and untracked user files.
+- Do not reset, clean, stash, stage, commit or push without explicit approval.
+- Implement one phase at a time; update this document with changes, test results and remaining risks before moving to the next phase.
+- Keep credentials, live config and machine-specific files out of version control.
+
+## Remediation log
+
+### 2026-12-13: Phase 1 completed
+
+- SEC-002: HTTP redirects are no longer followed by the Tactical API client. A regression test verifies a redirect destination never receives `X-API-KEY`.
+- SEC-003: `.gitignore` now excludes `.env`, `.env.*`, `config.toml`, `config.local.toml`, `*.local.toml`, `trmm-mcp.toml`, `API_KEY.txt` and `*.key`. `.env.example` is explicitly exempted as a safe template. `git check-ignore -q .env.example` returns not-ignored; representative secret/config paths return ignored.
+- SEC-004: Built-in defaults, generated config and `config.example.toml` now use `allow_write = false`. The README says write tools appear only after explicit opt-in.
+- Regression coverage: `TestRedirectDoesNotForwardAPIKey`; config default assertion updated.
+- Validation: `go test ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `gofmt` applied to modified Go files; `git diff --check` PASS.
+- No files were staged, committed or pushed.
+- At the end of Phase 1, remaining findings were SEC-001, REL-001, QA-001 and QA-002; SEC-001 and REL-001 were subsequently fixed in Phases 2 and 3, and QA-002 was fixed in Phase 4.
+### 2026-12-13: Phase 2 completed
+
+- SEC-001: Added `server.http_auth_token` and `TRMM_HTTP_AUTH_TOKEN`. MCP HTTP routes require `Authorization: Bearer <token>` when configured. Non-loopback listeners require a token of at least 32 characters. Loopback remains usable without a token; `/healthz` remains public and returns only `ok`.
+- Authentication compares token bytes using `crypto/subtle.ConstantTimeCompare` and accepts the Bearer scheme case-insensitively.
+- Added tests for missing, invalid and valid bearer tokens, empty-token loopback behavior, non-loopback token requirement, short-token rejection, IPv4/IPv6/localhost loopback, and environment override.
+- Validation: `go test -count=1 ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `git diff --check` PASS.
+
+### 2026-12-13: Phase 3 completed
+
+- REL-001: `trmm_list_sites` no longer reports zero agents when the agent-list API call fails. It renders `unknown` and includes a concise error note; successful lookups still render numeric counts.
+- Added a regression test simulating a successful sites response and a failed agent-list response.
+- Validation: `go test -count=1 ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `git diff --check` PASS.
+- No files were staged, committed or pushed.
+### 2026-12-13: Phase 4 progress
+
+- Installed `govulncheck` v1.11.0 on KUSANAGI.
+- Initial scan under Go 1.27.4 found four reachable Go standard-library vulnerabilities fixed in Go 1.27.5, plus one Windows-specific module vulnerability in `golang.org/x/sys` v0.41.0 (GO-2026-5024; fixed in v0.44.0).
+- Updated the project `go` directive to 1.27.5 and upgraded `golang.org/x/sys` to v0.44.0. The Go command now automatically selects the Go 1.27.5 toolchain from the module requirement.
+- Final `govulncheck ./...` under Go 1.27.5 reported: `No vulnerabilities found.`
+- Revalidated under Go 1.27.5: `go test -count=1 ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `git diff --check` PASS; all Go files formatted.
+- `go test -race ./...` remains blocked at link time by Zig/LLD unresolved Windows synchronization API symbols. WSL is not installed on KUSANAGI, so a supported Linux race run remains outstanding.
+- Phase 4 remains open pending the first GitHub Actions run of the Linux race job and explicit operator approval before any commit or push.
+- Release workflow review: `scripts/build.ps1` now preserves version/commit/date linker flags in both normal and `-Race` build modes. The normal release script build completed successfully and produced `bin/trmm-mcp.exe` (ignored build output).
+- Added `.github/workflows/ci.yml` to run unit tests with the race detector on Ubuntu, `go vet`, a production build and `govulncheck` on pushes and pull requests. The workflow is locally authored but cannot be executed until pushed to GitHub; no push was made.
+- Live tests are explicitly opt-in, use the configured local `trmm-mcp.toml`, time out after five minutes, and gate the command/write-path test behind `TRMM_LIVE_WRITE=1`.
+## Release engineering roadmap
+
+### Phase 1: Documentation and version baseline (COMPLETE)
+
+- Added root `VERSION` with the current code baseline `0.1.0`. This does not mean a GitHub release exists.
+- Added `CHANGELOG.md` using Keep a Changelog categories and an `[Unreleased]` section. No historical release entry was fabricated.
+- Added `AGENTS.md` with project, security, testing, versioning, changelog and release safety instructions for AI coding agents.
+- Added `docs/RELEASING.md` describing SemVer, RC/stable tags, exact-tag builds, changelog excerpts, artifact matrix, build identity, permissions and operator checklist.
+- Added a Releases section to README linking the canonical documents and documenting local build identity and tag-triggered release packaging.
+- At the end of Phase 1, version/build metadata was still hardcoded. That gap was closed in Phase 2 by making `VERSION` the build input and embedding provenance.
+- No code, build scripts, CI workflows, tags, staging, commits or pushes were changed as part of this documentation phase.
+
+### Release engineering implementation status (2026-12-13)
+
+- [x] Phase 2: `VERSION` is the local build input. `scripts/build.ps1` embeds version, Git commit, UTC timestamp and dirty status; it can require a clean tree and exact matching tag. Version formatting and the MCP server-info build identity have regression tests.
+- [x] Phase 3: GoReleaser v2.20.6 configuration validated with `goreleaser check`. A clean isolated snapshot successfully built Windows, Linux and macOS binaries for AMD64 and ARM64, packaged ZIP/TAR.GZ archives, generated six SHA-256 entries, and verified every checksum. The Windows AMD64 artifact ran and reported its snapshot version, commit and build time.
+- [x] Phase 4: Added tag-triggered GitHub release automation. It validates SemVer/tag/VERSION/changelog/clean-tree consistency and requires the tag commit to be on `main`; runs Linux race tests, vet, govulncheck and native Ubuntu/Windows/macOS smoke tests; extracts only the matching changelog section; and publishes with GoReleaser v2.20.6. Candidate tags become prereleases; stable tags become normal releases. Workflow syntax passes actionlint.
+- [ ] Phase 5: Push the reviewed changes and obtain a successful GitHub Actions Linux race run, then create and publish the first prerelease candidate only after explicit maintainer approval. No tag, commit, push or release has been created in this work session.
+
+Release safety: no files staged, no commits, no pushes, no tags and no GitHub releases. Existing local secrets and configuration remain ignored and untracked.

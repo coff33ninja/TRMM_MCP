@@ -13,8 +13,8 @@ func TestDefaultIsValidShape(t *testing.T) {
 	if cfg.Server.Transport != "stdio" {
 		t.Fatalf("default transport = %q, want stdio", cfg.Server.Transport)
 	}
-	if !cfg.Tactical.AllowWrite {
-		t.Fatal("write tools should be enabled by default")
+	if cfg.Tactical.AllowWrite {
+		t.Fatal("write tools must be disabled by default")
 	}
 	if cfg.Tactical.Timeout.Duration() != 2*time.Minute {
 		t.Fatalf("default timeout = %s", cfg.Tactical.Timeout)
@@ -40,14 +40,55 @@ func TestValidateNormalises(t *testing.T) {
 	}
 }
 
+func TestHTTPRequiresBearerTokenOutsideLoopback(t *testing.T) {
+	valid := func(addr, token string) Config {
+		cfg := Default()
+		cfg.Server.Transport = "http"
+		cfg.Server.HTTPAddr = addr
+		cfg.Server.HTTPAuthToken = token
+		cfg.Tactical.BaseURL = "https://api.example.com"
+		cfg.Tactical.APIKey = "test-key"
+		return cfg
+	}
+
+	for _, addr := range []string{"127.0.0.1:8099", "localhost:8099", "[::1]:8099"} {
+		cfg := valid(addr, "")
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("loopback %q should not require token: %v", addr, err)
+		}
+	}
+
+	cfg := valid("0.0.0.0:8099", "")
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "http_auth_token") {
+		t.Fatalf("non-loopback listener without token should fail, got %v", err)
+	}
+
+	cfg = valid("0.0.0.0:8099", "too-short")
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("short bearer token should be rejected")
+	}
+
+	cfg = valid("0.0.0.0:8099", strings.Repeat("s", 32))
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("non-loopback listener with token should pass: %v", err)
+	}
+}
 func TestValidateRejects(t *testing.T) {
 	cases := map[string]func(*Config){
 		"missing base url": func(c *Config) { c.Tactical.BaseURL = ""; c.Tactical.APIKey = "k" },
 		"missing api key":  func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "" },
 		"no scheme":        func(c *Config) { c.Tactical.BaseURL = "api.example.com"; c.Tactical.APIKey = "k" },
 		"web ui path":      func(c *Config) { c.Tactical.BaseURL = "https://rmm.example.com/api"; c.Tactical.APIKey = "k" },
-		"bad transport":    func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "k"; c.Server.Transport = "carrier-pigeon" },
-		"bad log level":    func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "k"; c.Logging.Level = "loud" },
+		"bad transport": func(c *Config) {
+			c.Tactical.BaseURL = "https://api.example.com"
+			c.Tactical.APIKey = "k"
+			c.Server.Transport = "carrier-pigeon"
+		},
+		"bad log level": func(c *Config) {
+			c.Tactical.BaseURL = "https://api.example.com"
+			c.Tactical.APIKey = "k"
+			c.Logging.Level = "loud"
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -67,6 +108,7 @@ func TestLoadFileAndEnv(t *testing.T) {
 [server]
 transport = "http"
 http_addr = "0.0.0.0:9000"
+http_auth_token = "0123456789abcdef0123456789abcdef"
 
 [tactical]
 base_url = "https://api.file.example"
@@ -84,6 +126,7 @@ level = "warn"
 	}
 
 	t.Setenv(EnvAPIKey, "from-env")
+	t.Setenv(EnvHTTPAuthToken, strings.Repeat("e", 32))
 	cfg, gotPath, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -93,6 +136,9 @@ level = "warn"
 	}
 	if cfg.Server.Transport != "http" || cfg.Server.HTTPAddr != "0.0.0.0:9000" {
 		t.Fatalf("server = %+v", cfg.Server)
+	}
+	if cfg.Server.HTTPAuthToken != strings.Repeat("e", 32) {
+		t.Fatalf("HTTP auth token env override failed")
 	}
 	if cfg.Tactical.BaseURL != "https://api.file.example" {
 		t.Fatalf("base url = %q", cfg.Tactical.BaseURL)

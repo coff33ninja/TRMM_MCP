@@ -1,0 +1,49 @@
+version: 2
+project_name: trmm-mcp
+
+builds:
+  - id: trmm-mcp
+    main: ./cmd/trmm-mcp
+    binary: trmm-mcp
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Version={{ .Version }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Date={{ .Date }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - CHANGELOG.md
+      - config.example.toml
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  name_template: "trmm-mcp {{ .Tag }}"
+  prerelease: auto
+  mode: replace
+  make_latest: true

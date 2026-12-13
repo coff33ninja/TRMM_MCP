@@ -20,16 +20,17 @@ import (
 
 // Environment variables understood by Load.
 const (
-	EnvConfig     = "TRMM_MCP_CONFIG"
-	EnvConfigAlt  = "TRMM_CONFIG"
-	EnvBaseURL    = "TRMM_BASE_URL"
-	EnvAPIKey     = "TRMM_API_KEY"
-	EnvTimeout    = "TRMM_TIMEOUT"
-	EnvTransport  = "TRMM_TRANSPORT"
-	EnvHTTPAddr   = "TRMM_HTTP_ADDR"
-	EnvAllowWrite = "TRMM_ALLOW_WRITE"
-	EnvInsecure   = "TRMM_INSECURE_SKIP_VERIFY"
-	EnvLogLevel   = "TRMM_LOG_LEVEL"
+	EnvConfig        = "TRMM_MCP_CONFIG"
+	EnvConfigAlt     = "TRMM_CONFIG"
+	EnvBaseURL       = "TRMM_BASE_URL"
+	EnvAPIKey        = "TRMM_API_KEY"
+	EnvTimeout       = "TRMM_TIMEOUT"
+	EnvTransport     = "TRMM_TRANSPORT"
+	EnvHTTPAddr      = "TRMM_HTTP_ADDR"
+	EnvHTTPAuthToken = "TRMM_HTTP_AUTH_TOKEN"
+	EnvAllowWrite    = "TRMM_ALLOW_WRITE"
+	EnvInsecure      = "TRMM_INSECURE_SKIP_VERIFY"
+	EnvLogLevel      = "TRMM_LOG_LEVEL"
 )
 
 // DefaultFileName is looked up in the working directory when no path is given.
@@ -48,6 +49,8 @@ type Server struct {
 	Transport string `toml:"transport"`
 	// HTTPAddr is the listen address used when Transport is "http".
 	HTTPAddr string `toml:"http_addr"`
+	// HTTPAuthToken protects MCP HTTP routes. Prefer TRMM_HTTP_AUTH_TOKEN for deployment secrets.
+	HTTPAuthToken string `toml:"http_auth_token"`
 	// Stateless makes the HTTP transport sessionless.
 	Stateless bool `toml:"stateless"`
 	// JSONResponse makes the HTTP transport return application/json instead of SSE.
@@ -114,7 +117,7 @@ func Default() Config {
 		},
 		Tactical: Tactical{
 			Timeout:        Duration(2 * time.Minute),
-			AllowWrite:     true,
+			AllowWrite:     false,
 			DefaultLimit:   40,
 			MaxOutputBytes: 48000,
 		},
@@ -235,6 +238,9 @@ func (c *Config) applyEnv() error {
 	if v := strings.TrimSpace(os.Getenv(EnvHTTPAddr)); v != "" {
 		c.Server.HTTPAddr = v
 	}
+	if v := strings.TrimSpace(os.Getenv(EnvHTTPAuthToken)); v != "" {
+		c.Server.HTTPAuthToken = v
+	}
 	if v := strings.TrimSpace(os.Getenv(EnvLogLevel)); v != "" {
 		c.Logging.Level = v
 	}
@@ -255,17 +261,29 @@ func (c *Config) applyEnv() error {
 	return nil
 }
 
+// isLoopbackHost reports whether the listener host is explicitly loopback.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // Validate checks the configuration and normalises a few values.
 func (c *Config) Validate() error {
 	c.Server.Transport = strings.ToLower(strings.TrimSpace(c.Server.Transport))
+	c.Server.HTTPAuthToken = strings.TrimSpace(c.Server.HTTPAuthToken)
 	if c.Server.Transport == "" {
 		c.Server.Transport = "stdio"
 	}
 	switch c.Server.Transport {
 	case "stdio":
 	case "http":
-		if _, _, err := net.SplitHostPort(c.Server.HTTPAddr); err != nil {
+		if host, _, err := net.SplitHostPort(c.Server.HTTPAddr); err != nil {
 			return fmt.Errorf("server.http_addr %q must be host:port: %w", c.Server.HTTPAddr, err)
+		} else if !isLoopbackHost(host) && len(c.Server.HTTPAuthToken) < 32 {
+			return errors.New("server.http_auth_token must contain at least 32 characters when server.http_addr is not loopback")
 		}
 	default:
 		return fmt.Errorf("server.transport %q must be \"stdio\" or \"http\"", c.Server.Transport)
@@ -356,6 +374,8 @@ transport = "stdio"
 
 # Only used when transport = "http".
 http_addr = "127.0.0.1:8099"
+# Required for non-loopback listeners and recommended for tunnels (minimum 32 characters).
+http_auth_token = ""
 stateless = false
 json_response = false
 
@@ -379,9 +399,9 @@ timeout = "120s"
 # Only enable for self-signed certificates on a trusted network.
 insecure_skip_verify = false
 
-# false removes every tool that changes state (commands, scripts, reboots,
-# patch installs, service actions) so the server is strictly read-only.
-allow_write = true
+# Set true only when state-changing tools are intentionally required.
+# The default is read-only.
+allow_write = false
 
 # Default row cap for list tools. Callers can ask for up to 500.
 default_limit = 40

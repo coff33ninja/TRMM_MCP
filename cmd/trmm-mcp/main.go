@@ -205,8 +205,9 @@ func runHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.
 	)
 
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", handler)
-	mux.Handle("/mcp/", handler)
+	mux.Handle("/mcp", bearerAuth(cfg.Server.HTTPAuthToken, handler))
+	mux.Handle("/mcp/", bearerAuth(cfg.Server.HTTPAuthToken, handler))
+	// Health is intentionally public for liveness probes; MCP routes require a bearer token when configured.
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ok\n")
@@ -220,7 +221,7 @@ func runHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("serving MCP over HTTP", "addr", cfg.Server.HTTPAddr, "path", "/mcp", "write_tools", cfg.Tactical.AllowWrite)
+		log.Info("serving MCP over HTTP", "addr", cfg.Server.HTTPAddr, "path", "/mcp", "write_tools", cfg.Tactical.AllowWrite, "http_auth", cfg.Server.HTTPAuthToken != "")
 		errCh <- httpSrv.ListenAndServe()
 	}()
 

@@ -82,9 +82,14 @@ func New(opts Options) (*Client, error) {
 	}
 
 	return &Client{
-		baseURL:   strings.TrimRight(base, "/"),
-		apiKey:    strings.TrimSpace(opts.APIKey),
-		hc:        &http.Client{Transport: tr},
+		baseURL: strings.TrimRight(base, "/"),
+		apiKey:  strings.TrimSpace(opts.APIKey),
+		hc: &http.Client{
+			Transport: tr,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		timeout:   timeout,
 		userAgent: ua,
 	}, nil
@@ -179,11 +184,15 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, body
 	}
 
 	if resp.StatusCode >= 400 {
+		msg := errorMessage(data)
+		if resp.StatusCode == http.StatusBadRequest && strings.Contains(msg, "Unable to contact the agent") {
+			msg += " (Tactical could not reach the agent over NATS: the machine may be offline, restarting, or its agent service stopped)"
+		}
 		return nil, &APIError{
 			Method:  method,
 			Path:    path,
 			Status:  resp.StatusCode,
-			Message: errorMessage(data),
+			Message: msg,
 			Body:    clip(string(data), 2000),
 		}
 	}

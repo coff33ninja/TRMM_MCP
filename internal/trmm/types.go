@@ -1,7 +1,40 @@
 package trmm
 
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
 // The structs below cover the fields trmm-mcp renders. Tactical RMM returns
 // more fields; unknown ones are ignored and can be reached with trmm_api_get.
+
+// FlexFloat accepts both JSON numbers and numeric strings. Tactical mixes the
+// two between endpoints (processes report cpu_percent as "0.0", for example).
+type FlexFloat float64
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (f *FlexFloat) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		*f = 0
+		return nil
+	}
+	s = strings.Trim(s, `"`)
+	if s == "" {
+		*f = 0
+		return nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return fmt.Errorf("expected a number, got %s", string(data))
+	}
+	*f = FlexFloat(v)
+	return nil
+}
+
+// Float64 returns the underlying value.
+func (f FlexFloat) Float64() float64 { return float64(f) }
 
 // Agent is one row of GET /agents/ (AgentTableSerializer).
 type Agent struct {
@@ -93,11 +126,11 @@ type Alert struct {
 
 // Process is one row of GET /agents/{id}/processes/.
 type Process struct {
-	Name       string  `json:"name"`
-	PID        int     `json:"pid"`
-	MemBytes   int64   `json:"membytes"`
-	Username   string  `json:"username"`
-	CPUPercent float64 `json:"cpu_percent"`
+	Name       string    `json:"name"`
+	PID        int       `json:"pid"`
+	MemBytes   int64     `json:"membytes"`
+	Username   string    `json:"username"`
+	CPUPercent FlexFloat `json:"cpu_percent"`
 }
 
 // Service is one row of GET /services/{agent_id}/.

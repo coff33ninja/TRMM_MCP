@@ -21,8 +21,10 @@ Agent references: tools accept either the 43-character agent_id or the hostname.
 If a hostname exists in more than one client/site the call fails and lists the
 candidates; retry with the agent_id.
 
-Start with trmm_server_info or trmm_list_agents. Prefer the specific read tools
-over trmm_api_get, which is an escape hatch for endpoints that are not curated.
+Start with trmm_server_info or trmm_list_agents. trmm_server_info also reports
+the running trmm-mcp build version, commit, build time and dirty-tree state.
+Prefer the specific read tools over trmm_api_get, which is an escape hatch for
+endpoints that are not curated.
 
 Write tools act on real machines: trmm_run_command and trmm_run_script execute
 code, trmm_reboot_agent and trmm_install_updates can disconnect users, and
@@ -125,9 +127,19 @@ func (s *Server) responseText(raw json.RawMessage) string {
 	return pretty(raw, s.cfg.Tactical.MaxOutputBytes)
 }
 
-// commandOutput renders the rawcmd / runscript result, which is usually
-// {stdout, stderr, retcode, execution_time}.
+// commandOutput renders the rawcmd / runscript result. Raw commands come back
+// as a bare string of stdout; script runs as {stdout, stderr, retcode}.
 func (s *Server) commandOutput(raw json.RawMessage) string {
+	var stdoutOnly string
+	if err := json.Unmarshal(raw, &stdoutOnly); err == nil {
+		text := strings.TrimRight(stdoutOnly, "\n")
+		if strings.TrimSpace(text) == "" {
+			text = "(empty)"
+		}
+		return "--- stdout ---\n" + text +
+			"\n\n(Tactical returned plain text for this run: no exit code or stderr.)"
+	}
+
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return s.responseText(raw)

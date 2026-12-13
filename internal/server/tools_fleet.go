@@ -169,18 +169,39 @@ func (s *Server) toolListSites(ctx context.Context, _ *mcp.CallToolRequest, in l
 		return filtered[i].ClientName < filtered[j].ClientName
 	})
 
+	// Sites do not carry an agent count, so derive it from the agent table.
+	// Keep the distinction between zero agents and an unavailable agent list.
+	counts := map[[2]string]int{}
+	countsAvailable := false
+	var countErr error
+	if agents, err := s.decodeAgentList(ctx); err != nil {
+		countErr = err
+	} else {
+		countsAvailable = true
+		for _, a := range agents {
+			counts[[2]string{a.ClientName, a.SiteName}]++
+		}
+	}
+
 	limit := s.limit(in.Limit)
 	rows := make([][]string, 0, min(limit, len(filtered)))
 	for i, site := range filtered {
 		if i == limit {
 			break
 		}
+		agentCount := "unknown"
+		if countsAvailable {
+			agentCount = fmt.Sprint(counts[[2]string{site.ClientName, site.Name}])
+		}
 		rows = append(rows, []string{
-			fmt.Sprint(site.ID), site.Name, site.ClientName, fmt.Sprint(site.AgentCount),
+			fmt.Sprint(site.ID), site.Name, site.ClientName, agentCount,
 			boolCell(site.MaintenanceMode),
 		})
 	}
 	out := table([]string{"ID", "SITE", "CLIENT", "AGENTS", "MAINT"}, rows)
+	if !countsAvailable {
+		out += "\n\nAgent counts unavailable: " + clip(countErr.Error(), 180)
+	}
 	if clientName != "" {
 		out = "Client: " + clientName + " (id " + fmt.Sprint(clientID) + ")\n\n" + out
 	}

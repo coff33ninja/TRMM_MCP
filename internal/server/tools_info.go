@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/coff33ninja/trmm-mcp/internal/version"
 )
 
 type serverInfoInput struct{}
@@ -20,7 +22,7 @@ type apiGetInput struct {
 
 func (s *Server) registerInfoTools(srv *mcp.Server) {
 	addReadTool(srv, "trmm_server_info",
-		"Summarise the Tactical RMM instance: version, base URL, and counts of clients, sites, agents (with online count) and scripts. Use this first to confirm the connection works.",
+		"Report the trmm-mcp build identity (version, commit, build time and dirty status) and summarise the Tactical RMM instance: version, base URL, and counts of clients, sites, agents (with online count) and scripts. Use this first to confirm the connection and identify the running MCP build.",
 		s.toolServerInfo)
 	addReadTool(srv, "trmm_api_get",
 		"Escape hatch: GET any Tactical RMM API path and return the raw JSON. Use it for endpoints without a dedicated tool (for example /automation/policies/ or /reporting/dataqueries/). Read-only; paths must start with /. Some listings (alerts, audit log) use PATCH in Tactical and have dedicated tools instead.",
@@ -29,6 +31,7 @@ func (s *Server) registerInfoTools(srv *mcp.Server) {
 
 func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ serverInfoInput) (*mcp.CallToolResult, any, error) {
 	var b strings.Builder
+	b.WriteString("MCP server: " + version.String() + "\n")
 	b.WriteString("Base URL: " + s.api.BaseURL() + "\n")
 
 	var notes []string

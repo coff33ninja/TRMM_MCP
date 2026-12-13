@@ -50,6 +50,35 @@ func TestGetSetsHeadersAndKeepsTrailingSlash(t *testing.T) {
 	}
 }
 
+func TestRedirectDoesNotForwardAPIKey(t *testing.T) {
+	var destinationKey string
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		destinationKey = r.Header.Get("X-API-KEY")
+		_, _ = io.WriteString(w, `{"unexpected":true}`)
+	}))
+	defer destination.Close()
+
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL+"/capture", http.StatusFound)
+	}))
+	defer source.Close()
+
+	c, err := New(Options{BaseURL: source.URL, APIKey: "sensitive-test-key", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Get(context.Background(), "/agents/", nil)
+	if err == nil {
+		t.Fatal("expected redirect response to be returned as an API error")
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusFound {
+		t.Fatalf("expected HTTP 302 APIError, got %T: %v", err, err)
+	}
+	if destinationKey != "" {
+		t.Fatalf("API key leaked to redirect destination: %q", destinationKey)
+	}
+}
 func TestPostSendsJSON(t *testing.T) {
 	var body map[string]any
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +160,31 @@ func TestPing(t *testing.T) {
 	}
 	if version != "1.6.1" {
 		t.Fatalf("version = %q", version)
+	}
+}
+
+func TestAgentUnreachableHint(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `"Unable to contact the agent"`)
+	}))
+	_, err := c.Get(context.Background(), "/agents/x/processes/", nil)
+	if err == nil || !strings.Contains(err.Error(), "NATS") {
+		t.Fatalf("expected a NATS hint, got %v", err)
+	}
+}
+
+func TestProcessDecodesMixedNumberTypes(t *testing.T) {
+	body := `[{"name":"a.exe","pid":1,"membytes":1024,"cpu_percent":"2.5"},{"name":"b.exe","pid":2,"cpu_percent":0.5}]`
+	var procs []Process
+	if err := json.Unmarshal([]byte(body), &procs); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if procs[0].CPUPercent.Float64() != 2.5 {
+		t.Fatalf("string cpu = %v", procs[0].CPUPercent)
+	}
+	if procs[1].CPUPercent.Float64() != 0.5 {
+		t.Fatalf("number cpu = %v", procs[1].CPUPercent)
 	}
 }
 

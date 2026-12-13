@@ -1,16 +1,9 @@
-﻿# Secrets and local configuration
-API_KEY.txt
-.env
-.env.*
-!.env.example
-config.toml
-config.local.toml
-*.local.toml
-
-# Build outputs
-/bin/
+﻿# Build output
+/trmm-mcp
+/trmm-mcp.exe
 /dist/
 /build/
+/bin/
 *.exe
 *.dll
 *.so
@@ -18,13 +11,25 @@ config.local.toml
 *.test
 *.out
 
+# Secrets and local configuration
+API_KEY.txt
+*.key
+.env
+.env.*
+!.env.example
+config.toml
+config.local.toml
+*.local.toml
+trmm-mcp.toml
+
 # Logs and temporary files
 *.log
 *.tmp
 *.bak
 
-# Editor / OS files
-.vscode/
+# Editor and OS noise
 .idea/
+.vscode/
+*.swp
 .DS_Store
 Thumbs.db

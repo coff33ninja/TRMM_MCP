@@ -187,8 +187,20 @@ func (s *Server) toolGetAgent(ctx context.Context, _ *mcp.CallToolRequest, in ge
 
 	checks := ""
 	if m, ok := agent["checks"].(map[string]any); ok {
-		checks = fmt.Sprintf("%s total, %s passing, %s failing, %s warning",
-			asString(m["total"]), asString(m["passing"]), asString(m["failing"]), asString(m["warning"]))
+		checks = checksSummary(m)
+	}
+
+	shell := digString(agent, "effective_default_shell")
+	if shell == "" || shell == "use_global" {
+		shell = digString(agent, "default_shell")
+	}
+	if shell == "use_global" {
+		shell = ""
+	}
+	loggedIn := digString(agent, "logged_in_username")
+	lastLoggedIn := digString(agent, "last_logged_in_user")
+	if strings.EqualFold(loggedIn, lastLoggedIn) {
+		lastLoggedIn = ""
 	}
 
 	pairs := [][2]string{
@@ -204,10 +216,11 @@ func (s *Server) toolGetAgent(ctx context.Context, _ *mcp.CallToolRequest, in ge
 		{"Disks", disksSummary(agent["disks"])},
 		{"Local IPs", digString(agent, "local_ips")},
 		{"Public IP", digString(agent, "public_ip")},
-		{"Logged in", joinNonEmpty(" (last: ", digString(agent, "logged_in_username"), digString(agent, "last_logged_in_user")+")")},
+		{"Logged in", loggedIn},
+		{"Last logged in", lastLoggedIn},
 		{"Last seen", digString(agent, "last_seen")},
 		{"Uptime", uptime(dig(agent, "boot_time"))},
-		{"Default shell", joinNonEmpty(" / ", digString(agent, "effective_default_shell"), digString(agent, "default_shell"))},
+		{"Default shell", shell},
 		{"Checks", checks},
 		{"Pending actions", asString(agent["pending_actions_count"])},
 		{"Needs reboot", fmt.Sprint(asBool(agent["needs_reboot"]))},
@@ -405,7 +418,7 @@ func (s *Server) toolAgentProcesses(ctx context.Context, _ *mcp.CallToolRequest,
 		}
 		rows = append(rows, []string{
 			fmt.Sprint(p.PID), clip(p.Name, 40), clip(p.Username, 30),
-			humanBytes(p.MemBytes), fmt.Sprintf("%.1f%%", p.CPUPercent),
+			humanBytes(p.MemBytes), fmt.Sprintf("%.1f%%", p.CPUPercent.Float64()),
 		})
 	}
 	out := fmt.Sprintf("Processes on %s: %d shown of %d   (total RAM held by matched processes: %s)\n\n",
@@ -639,7 +652,7 @@ func (s *Server) toolAgentEventLog(ctx context.Context, _ *mcp.CallToolRequest, 
 			break
 		}
 		rows = append(rows, []string{
-			clip(e.Time, 26), strings.ToUpper(dash(e.EventType)), clip(dash(e.Source), 24),
+			clip(e.Time, 30), strings.ToUpper(dash(e.EventType)), clip(dash(e.Source), 24),
 			fmt.Sprint(e.EventID), clip(e.Message, 110),
 		})
 	}
@@ -667,6 +680,24 @@ func (s *Server) toolAgentEventLog(ctx context.Context, _ *mcp.CallToolRequest, 
 		b.WriteString("\n\n" + note)
 	}
 	return s.respond(b.String())
+}
+
+// checksSummary renders the check rollup without printing empty fields.
+func checksSummary(m map[string]any) string {
+	total := asString(m["total"])
+	if total == "" {
+		return ""
+	}
+	parts := []string{total + " total"}
+	for _, key := range []string{"failing", "warning", "passing"} {
+		if v := asString(m[key]); v != "" && v != "0" {
+			parts = append(parts, v+" "+key)
+		}
+	}
+	if asBool(m["has_failing_checks"]) {
+		parts = append(parts, "action needed")
+	}
+	return strings.Join(parts, ", ")
 }
 
 func checkCell(c trmm.CheckSummary) string {

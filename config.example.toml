@@ -1,0 +1,53 @@
+# trmm-mcp configuration
+# Copy this file to trmm-mcp.toml and fill in tactical.base_url and api_key.
+# Every value can be overridden with environment variables (see README.md).
+
+[server]
+# "stdio" works with Claude Desktop, Codex, OpenCode and most MCP clients.
+# Use "http" to serve Streamable HTTP at http://<http_addr>/mcp instead.
+transport = "stdio"
+
+# Only used when transport = "http".
+http_addr = "127.0.0.1:8099"
+# Required for non-loopback listeners (minimum 32 characters). Prefer TRMM_HTTP_AUTH_TOKEN.
+http_auth_token = ""
+stateless = false
+json_response = false
+
+[tactical]
+# The API host, not the web UI. Usually the api. subdomain.
+# A plain domain with a path prefix (https://example.com/api) also works.
+base_url = "https://api.example.com"
+
+# Create a key in Tactical: Settings > Global Settings > API Keys.
+# The key inherits the permissions of the user it belongs to.
+api_key = ""
+
+# Alternative to api_key: read the key from a file (first non-empty line).
+# Relative paths are resolved against this config file's directory.
+# api_key_file = "API_KEY.txt"
+
+# Timeout for a single request. Long-running commands get a larger deadline
+# derived from their own timeout parameter.
+timeout = "120s"
+
+# Only enable for self-signed certificates on a trusted network.
+insecure_skip_verify = false
+
+# Set true only when state-changing tools are intentionally required.
+# The default is read-only.
+allow_write = false
+
+# Default row cap for list tools. Callers can request up to 500.
+default_limit = 40
+
+# Characters allowed in one tool response before it is truncated.
+max_output_bytes = 48000
+
+[logging]
+# debug, info, warn or error. Diagnostics always go to stderr so the stdio
+# protocol stays clean.
+level = "info"
+
+# Optional log file (created/appended). Leave empty to log to stderr.
+file = ""
