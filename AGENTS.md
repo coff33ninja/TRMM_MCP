@@ -43,4 +43,4 @@
 
 ## Current state
 
-Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. Local packaging validation is complete; a successful GitHub Actions run is still required before the first candidate. No release should be created until CI has passed and the maintainer explicitly approves the tag/publish action.
+Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. Local packaging validation and the first GitHub Actions CI run are complete (Linux race, vet, govulncheck, and native Ubuntu/Windows/macOS tests/builds passed). The first tagged candidate must still pass the dedicated release workflow before it is considered published. No release should be created until CI has passed and the maintainer explicitly approves the tag/publish action.
