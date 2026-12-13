@@ -26,19 +26,27 @@ for arch in "${arches[@]}"; do
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   server="$work/trmm-mcp"
-  updater="$work/trmm-mcp-update"
   pkgroot="$work/root"
+  scripts_dir="$work/scripts"
   pkg="$output_dir/trmm-mcp_${version}_darwin_${arch}.pkg"
 
   GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$server" ./cmd/trmm-mcp
-  GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$updater" ./cmd/trmm-mcp-update
 
   mkdir -p "$pkgroot/usr/local/bin" "$pkgroot/usr/local/share/doc/trmm-mcp"
   install -m 0755 "$server" "$pkgroot/usr/local/bin/trmm-mcp"
-  install -m 0755 "$updater" "$pkgroot/usr/local/bin/trmm-mcp-update"
   install -m 0644 README.md CHANGELOG.md config.example.toml "$pkgroot/usr/local/share/doc/trmm-mcp/"
 
-  pkgbuild --root "$pkgroot" --identifier "$pkg_id" --version "$version" \
+  mkdir -p "$scripts_dir"
+  cat > "$scripts_dir/postinstall" <<'EOF'
+#!/bin/sh
+# Remove the standalone updater shipped by older releases. Its functionality
+# is now embedded in the trmm-mcp executable.
+rm -f /usr/local/bin/trmm-mcp-update
+exit 0
+EOF
+  chmod 0755 "$scripts_dir/postinstall"
+
+  pkgbuild --root "$pkgroot" --scripts "$scripts_dir" --identifier "$pkg_id" --version "$version" \
     --install-location / --ownership recommended "$pkg"
   test -s "$pkg"
   echo "Created unsigned macOS installer: $pkg"

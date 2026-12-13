@@ -5,7 +5,6 @@ output="${1:?usage: package-msi.sh OUTPUT.msi [amd64|arm64]}"
 arch="${2:-amd64}"
 : "${PACKAGE_VERSION:?PACKAGE_VERSION must be a SemVer version}"
 : "${BINARY_PATH:?BINARY_PATH must point to the Windows executable}"
-: "${UPDATER_PATH:?UPDATER_PATH must point to the updater executable}"
 
 # MSI ProductVersion is numeric x.y.z. Keep the complete SemVer value as the
 # nFPM release identity so every prerelease receives its own ProductCode.
@@ -39,10 +38,6 @@ case "$arch" in
     ;;
 esac
 
-if [[ ! -f "$UPDATER_PATH" ]]; then
-  echo "Updater executable not found: $UPDATER_PATH" >&2
-  exit 2
-fi
 if [[ ! -f "$BINARY_PATH" ]]; then
   echo "Windows executable not found: $BINARY_PATH" >&2
   exit 2

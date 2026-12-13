@@ -401,7 +401,7 @@ func (c *Client) getContext(ctx context.Context, endpoint, accept string, limit 
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "trmm-mcp-update/"+runtime.GOOS+"-"+runtime.GOARCH)
+	req.Header.Set("User-Agent", "trmm-mcp/update/"+runtime.GOOS+"-"+runtime.GOARCH)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}

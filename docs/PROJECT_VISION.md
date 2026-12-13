@@ -163,7 +163,7 @@ Proposed direction:
 
 | Platform | Preferred deliverables | Notes |
 | --- | --- | --- |
-| Windows | Standalone `.exe`, per-user `.msi` installer | MSI installs the core executable and companion updater; it does not create a service or register clients. Authenticode signing remains pending. |
+| Windows | Standalone `.exe`, per-user `.msi` installer | one executable includes the MCP server and update CLI; it does not create a service or register clients. Authenticode signing remains pending. |
 | Linux | `.deb`, `.rpm`, Flatpak CLI bundle, portable binary | DEB/RPM are native host packages. Flatpak is optional and network-only sandboxed; it does not receive broad host access. |
 | macOS | Standalone binary and stable-only `.pkg` | PKG is currently unsigned/not notarized; Homebrew waits for public release hosting. |
 | Cross-platform | Checksums, release manifest, SBOM and provenance | Every artifact must map to the same immutable source tag. |
@@ -179,7 +179,7 @@ files remain in Flatpak's private per-app XDG directories. It receives no
 
 The GitHub release bundle is architecture-specific and uses the Freedesktop
 Platform runtime. Updates must be performed by reinstalling the newer bundle
-through Flatpak, never by replacing files inside `/app`. The companion updater
+through Flatpak, never by replacing files inside `/app`. The embedded update CLI
 may inspect and stage signed releases, but it must not activate a Flatpak-managed
 installation. A Flathub submission is a separate future task because it must
 build from source and meet Flathub's additional requirements.
@@ -325,7 +325,7 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [x] Configure first-class standalone Windows AMD64/ARM64 executables.
 - [x] Configure Linux AMD64/ARM64 DEB/RPM packages and portable binaries.
 - [x] Pass disposable DEB/RPM install, upgrade and removal tests in CI.
-- [x] Design per-user Windows MSI packages for AMD64/ARM64; development prereleases and stable releases. Packages include the core server and updater helper.
+- [x] Design per-user Windows MSI packages for AMD64/ARM64; development prereleases and stable releases. Packages include the single core executable with embedded update commands.
 - [x] Pass disposable Windows Installer install, major-upgrade, repair and uninstall tests in CI.
 - [ ] Add Authenticode signing and validate rollback/recovery behavior.
 - [x] Remove ZIP/TAR archives from the next-release GoReleaser configuration.
@@ -356,7 +356,7 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [x] Add update-check recommendations that never mutate the host.
 - [x] Define artifact verification and release-signing policy in `docs/UPDATE_AGENT_SPEC.md`.
 - [x] Configure Cosign keyless signing and exact GitHub OIDC identity verification in both release workflows; the automatic development release passed end-to-end.
-- [x] Implement a separate `trmm-mcp-update` helper that verifies signed manifests, selects platform binaries and stages them after explicit approval.
+- [x] Embed signed-manifest verification, platform artifact selection and explicitly approved staging in the primary trmm-mcp executable.
 - [ ] Add signed-manifest status to the core MCP read-only release tools.
 - [ ] Implement OS-specific update apply/rollback and package-manager integration.
 - [ ] Add explicit approval/policy gates and security tests before enabling

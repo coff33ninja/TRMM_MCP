@@ -1,6 +1,6 @@
 # Windows MSI installer
 
-**Status:** stable-release only, per-user install, AMD64 and ARM64. The MSI installs the MCP server, companion updater and documentation. It does not install a Windows service, add a firewall rule, change PATH, register an AI client, or write credentials.
+**Status:** stable-release only, per-user install, AMD64 and ARM64. The MSI installs the single MCP executable and documentation. It does not install a Windows service, add a firewall rule, change PATH, register an AI client, or write credentials.
 
 The MSI is currently not Authenticode-signed. The release manifest and SHA-256 checksums provide artifact integrity information, but they do not create a Windows publisher identity or SmartScreen reputation. Review the release and verify the artifact before approving installation. Do not disable SmartScreen globally.
 
@@ -32,7 +32,6 @@ msiexec.exe /i .\trmm-mcp_VERSION_windows_amd64.msi /qn /norestart
 Use the ARM64 filename on ARM64 Windows. The package installs:
 
 - `trmm-mcp.exe`, the MCP server.
-- `trmm-mcp-update.exe`, the companion release verifier and updater.
 - README, changelog and example configuration documentation.
 
 Check the installed server version:
@@ -80,7 +79,7 @@ Uninstall removes the package-managed executables and documentation. User config
 - MSI and EXE downloads are not currently Authenticode-signed.
 - MSI upgrades and uninstall must be performed through Windows Installer.
 - No service, scheduled task, firewall exception, PATH mutation or AI-client registration is created.
-- The companion updater can stage verified releases. Its explicit activation path is for portable Windows EXE installs only and rejects MSI-managed installations.
+- The embedded trmm-mcp update command can stage verified releases. Its explicit activation path is for portable Windows EXE installs only and rejects MSI-managed installations.
 
 ## CI validation coverage
 

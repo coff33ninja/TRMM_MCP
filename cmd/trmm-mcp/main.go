@@ -20,10 +20,18 @@ import (
 	"github.com/coff33ninja/trmm-mcp/internal/config"
 	"github.com/coff33ninja/trmm-mcp/internal/server"
 	"github.com/coff33ninja/trmm-mcp/internal/trmm"
+	"github.com/coff33ninja/trmm-mcp/internal/updatercli"
 	"github.com/coff33ninja/trmm-mcp/internal/version"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "update" {
+		if err := updatercli.Run(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "trmm-mcp update:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "trmm-mcp:", err)
 		os.Exit(1)

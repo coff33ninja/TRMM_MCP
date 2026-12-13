@@ -6,7 +6,7 @@ This project exists because the MCP servers and integrations available to the ma
 
 The current implementation's first integration is the Tactical RMM API. That is an initial adapter and use case, not the project's ownership, identity, or long-term limit. The project is intended to grow through clearly separated integrations while keeping its core independent.
 
-The core MCP server is one standalone Go binary, one config file, and stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run it. Optional AI-client setup and signed-update staging are separate helper binaries.
+The core MCP server is one standalone Go binary, one config file, and stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run it. Optional AI-client setup remains a separate helper binary; signed-update staging is embedded in the core executable.
 
 See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
 
@@ -37,14 +37,14 @@ intelligence. It is not yet a general-purpose local systems adapter.
 
 ## Signed update checks and staging
 
-The optional `trmm-mcp-update` helper checks the GitHub release channel,
-verifies the signed release manifest against the exact GitHub Actions OIDC
-workflow identity, selects the matching portable core binary, and can stage it
-after explicit approval. It never replaces the running server or installs a
-package. Linux DEB/RPM and stable Windows MSI packages install the helper beside
-the core server. MSI-managed installations must be upgraded through Windows
-Installer, not the portable executable activation path. The core MCP
-`update_check` tool remains read-only and reports whether the companion helper
+The embedded `trmm-mcp update` commands check the GitHub release channel,
+verify the signed release manifest against the exact GitHub Actions OIDC
+workflow identity, select the matching portable core binary, and can stage it
+after explicit approval. The MCP server never replaces its own running
+executable, and package-managed installs always use their native installer.
+Every platform package now installs only the core executable. MSI-managed
+installations must be upgraded through Windows Installer. The core MCP
+`update_check` tool remains read-only and reports whether the embedded update CLI
 is available beside the server. When found, it returns exact argument arrays
 for planning and staging so an agent can present the proposed action for
 explicit approval. The MCP tool itself never runs the staging command.
@@ -53,32 +53,35 @@ Set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained, read-only Contents token for
 this private repository. Then:
 
 ```powershell
-go build -trimpath -o bin/trmm-mcp-update.exe ./cmd/trmm-mcp-update
+go build -trimpath -o bin/trmm-mcp.exe ./cmd/trmm-mcp
 
 # Read-only: latest stable signed update plan for this machine
-.\bin\trmm-mcp-update.exe check
+.\bin\trmm-mcp.exe update check
 
 # Explicitly select the development channel
-.\bin\trmm-mcp-update.exe plan --channel prerelease
+.\bin\trmm-mcp.exe update plan --channel prerelease
 
 # Download, verify and stage. This does not install or replace anything.
-.\bin\trmm-mcp-update.exe stage --channel prerelease --yes
+.\bin\trmm-mcp.exe update stage --channel prerelease --yes
 ```
 
-The updater checks the signature, manifest/tag/channel, platform, artifact size,
+The embedded updater checks the signature, manifest/tag/channel, platform,
+and artifact size,
 SHA-256 and the staged binary's embedded version/commit. It stores the binary,
 manifest, Sigstore bundle and a staging record in the user cache. Stable is the
-default channel; prereleases require an explicit channel choice. Applying an
-update and rolling back are deliberately separate future operations. See the
+default channel; prereleases require an explicit channel choice. Activation is a separate, explicitly approved operation. Windows portable EXE
+activation re-verifies the signature and retains rollback. MSI, DEB, RPM, PKG and
+Flatpak installations must be updated through their native installer or manager.
+See the
 [update agent specification](docs/UPDATE_AGENT_SPEC.md).
 
 ## Native installers and current support
 
 | Platform | Available release artifacts | Installation and updates |
 | --- | --- | --- |
-| Windows AMD64/ARM64 | Standalone `.exe`; stable-only per-user `.msi` | MSI installs the server and updater under `%LOCALAPPDATA%\Programs\trmm-mcp`. Run a newer MSI to upgrade; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
-| Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Install the DEB with `sudo apt install ./trmm-mcp_VERSION_linux_ARCH.deb`, or the RPM with `sudo dnf install ./trmm-mcp_VERSION_linux_ARCH.rpm`. Upgrade through the same package manager. See [Linux package notes](docs/LINUX.md). |
-| macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned `.pkg` | Install with `sudo installer -pkg ./trmm-mcp_VERSION_darwin_arm64.pkg -target /`. Not notarized; Homebrew deferred. See [macOS installer notes](docs/MACOS.md). |
+| Windows AMD64/ARM64 | Standalone .exe; stable-only per-user .msi | One executable contains the MCP server and update CLI. Upgrade with a newer MSI; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
+| Linux AMD64/ARM64 | Standalone binary, .deb, .rpm | One executable contains the MCP server and update CLI. Install and upgrade through apt or dnf. See [Linux package notes](docs/LINUX.md). |
+| macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned .pkg | One executable contains the MCP server and update CLI. See [macOS installer notes](docs/MACOS.md). |
 | Flatpak | AMD64/ARM64 bundles | Published in development prereleases; CLI-only sandbox with network access. Update through Flatpak. See [Flatpak notes](docs/FLATPAK.md). |
 
 Native packages do not install a background service, open ports, change firewall
@@ -356,7 +359,7 @@ roadmap. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md)
 
 The first automatic development prerelease containing Flatpak bundles is
 [`v0.1.0-rc.2.dev.18.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.18.1).
-It includes direct Windows/Linux/macOS binaries, the companion updater,
+It includes direct Windows/Linux/macOS binaries,
 Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed
 release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.22.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.22.1), published with signed metadata and verified artifact staging. The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)

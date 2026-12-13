@@ -11,7 +11,7 @@ permission checks and uninstall. The bundle is not published on Flathub.
 Application ID: `io.github.coff33ninja.trmm-mcp`
 
 The release produces separate Linux AMD64 (`x86_64`) and ARM64 (`aarch64`)
-bundles. Each bundle contains `trmm-mcp` and `trmm-mcp-update`, and uses the
+bundles. Each bundle contains the single `trmm-mcp` executable, including its update subcommands, and uses the
 Freedesktop Platform 25.08 runtime. The runtime is supplied by Flathub; the app
 bundle is attached to the project's GitHub Release.
 
@@ -83,7 +83,7 @@ flatpak install --user --bundle --reinstall ./trmm-mcp_NEW_VERSION_linux_amd64.f
 ```
 
 The bundle itself is checksummed and listed in the signed release manifest.
-The companion updater may stage a verified portable artifact, but it does not
+The embedded updater may stage a verified portable artifact, but it does not
 activate a Flatpak installation. Use Flatpak for the actual package update.
 
 Remove the application with:

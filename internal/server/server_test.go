@@ -250,8 +250,8 @@ func TestProjectInfoIdentifiesIndependentProduct(t *testing.T) {
 }
 
 func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
-	helper := updaterHelper{Name: "trmm-mcp-update.exe", Available: true, Path: `C:\Tools\trmm-mcp-update.exe`}
-	windows := updaterActivationInfoForOS(helper, "windows")
+	helper := embeddedUpdater{Name: "trmm-mcp.exe", Available: true, Path: "C:\\Tools\\trmm-mcp.exe"}
+	windows := embeddedUpdaterActivationInfoForOS(helper, "windows")
 	if windows["updater_activation_platform"] != "windows" || windows["updater_activation_supported"] != true || windows["updater_installation_supported"] != true {
 		t.Fatalf("Windows portable activation should be supported: %#v", windows)
 	}
@@ -265,10 +265,10 @@ func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
 		t.Fatalf("managed installation guards missing: %#v", windows)
 	}
 	command, ok := windows["updater_activation_command_template"].([]string)
-	if !ok || len(command) != 7 || command[0] != helper.Path || command[1] != "activate" || command[6] != "--yes" {
+	if !ok || len(command) != 8 || command[0] != helper.Path || command[1] != "update" || command[2] != "activate" || command[7] != "--yes" {
 		t.Fatalf("unexpected Windows activation command template: %#v", windows["updater_activation_command_template"])
 	}
-	linux := updaterActivationInfoForOS(helper, "linux")
+	linux := embeddedUpdaterActivationInfoForOS(helper, "linux")
 	if linux["updater_activation_supported"] != false || linux["updater_installation_supported"] != false {
 		t.Fatalf("Linux portable activation must remain unsupported: %#v", linux)
 	}
@@ -276,7 +276,7 @@ func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
 	if !commandOK || linuxCommand != nil || !strings.Contains(linux["updater_activation_scope"].(string), "not supported") {
 		t.Fatalf("Linux activation scope/command is misleading: %#v", linux)
 	}
-	darwin := updaterActivationInfoForOS(helper, "darwin")
+	darwin := embeddedUpdaterActivationInfoForOS(helper, "darwin")
 	darwinCommand, darwinCommandOK := darwin["updater_activation_command_template"].([]string)
 	if darwin["updater_activation_platform"] != "darwin" || darwin["updater_activation_supported"] != false || !darwinCommandOK || darwinCommand != nil {
 		t.Fatalf("macOS portable activation must remain unsupported: %#v", darwin)

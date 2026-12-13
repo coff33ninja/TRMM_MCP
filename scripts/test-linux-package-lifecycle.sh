@@ -10,11 +10,9 @@ cd "$root"
 build_version() {
   local version="$1"
   local server="$work/trmm-mcp-$version"
-  local updater="$work/trmm-mcp-update-$version"
   local ldflags="-s -w -X github.com/coff33ninja/trmm-mcp/internal/version.Version=$version -X github.com/coff33ninja/trmm-mcp/internal/version.Commit=installer-test -X github.com/coff33ninja/trmm-mcp/internal/version.Date=2026-12-13T00:00:00Z -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false"
   go build -trimpath -ldflags "$ldflags" -o "$server" ./cmd/trmm-mcp
-  go build -trimpath -ldflags "$ldflags" -o "$updater" ./cmd/trmm-mcp-update
-  export PACKAGE_VERSION="$version" PACKAGE_ARCH=amd64 BINARY_PATH="$server" UPDATER_PATH="$updater"
+  export PACKAGE_VERSION="$version" PACKAGE_ARCH=amd64 BINARY_PATH="$server"
   go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2 package --config nfpm.linux.yaml --packager deb --target "$work/trmm-mcp_${version}_amd64.deb"
   go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2 package --config nfpm.linux.yaml --packager rpm --target "$work/trmm-mcp_${version}_amd64.rpm"
 }
@@ -27,7 +25,7 @@ assert_version() {
     echo "Expected trmm-mcp $expected, got: $actual" >&2
     exit 1
   fi
-  test -x /usr/bin/trmm-mcp-update
+  [[ "$(/usr/bin/trmm-mcp update version)" == "trmm-mcp updater $expected" ]]
 }
 
 for version in 0.1.0 0.1.1; do build_version "$version"; done
@@ -39,7 +37,6 @@ sudo dpkg -i "$work/trmm-mcp_0.1.1_amd64.deb" | tee -a "$install_log"
 assert_version 0.1.1
 sudo dpkg -r trmm-mcp | tee -a "$install_log"
 test ! -e /usr/bin/trmm-mcp
-test ! -e /usr/bin/trmm-mcp-update
 
 # Exercise RPM install, upgrade, and removal on the same disposable runner.
 sudo rpm -Uvh "$work/trmm-mcp_0.1.0_amd64.rpm"
@@ -48,6 +45,5 @@ sudo rpm -Uvh "$work/trmm-mcp_0.1.1_amd64.rpm"
 assert_version 0.1.1
 sudo rpm -e trmm-mcp
 test ! -e /usr/bin/trmm-mcp
-test ! -e /usr/bin/trmm-mcp-update
 
 echo "Linux package lifecycle passed: DEB and RPM install, upgrade, and removal."

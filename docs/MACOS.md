@@ -13,10 +13,11 @@ Download the package matching the Mac's architecture and install it:
 sudo installer -pkg ./trmm-mcp_VERSION_darwin_arm64.pkg -target /
 ```
 
-Use the `darwin_amd64` package for Intel Macs. The installer places the server
-and updater in `/usr/local/bin` and documentation in
+Use the `darwin_amd64` package for Intel Macs. The installer places the single
+`trmm-mcp` executable in `/usr/local/bin` and documentation in
 `/usr/local/share/doc/trmm-mcp`. It does not create a daemon, service, firewall
-rule or AI-client registration.
+rule or AI-client registration. Its postinstall hook also removes the obsolete
+standalone updater executable shipped by older releases.
 
 Because the package is unsigned and not notarized, macOS may block an installer
 downloaded from the internet. The user must explicitly approve the installer

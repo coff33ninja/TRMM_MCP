@@ -12,11 +12,6 @@ contents:
     expand: true
     file_info:
       mode: 0755
-  - src: ${UPDATER_PATH}
-    dst: /usr/bin/trmm-mcp-update
-    expand: true
-    file_info:
-      mode: 0755
   - src: README.md
     dst: /usr/share/doc/trmm-mcp/README.md
   - src: CHANGELOG.md

@@ -24,31 +24,31 @@ func TestSelectLatestReleaseBySemVer(t *testing.T) {
 	}
 }
 
-func TestResolveUpdaterHelperRequiresAbsoluteRegularFile(t *testing.T) {
+func TestResolveExecutableRequiresAbsoluteRegularExecutable(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "trmm-mcp-update")
+	path := filepath.Join(dir, "trmm-mcp")
 	if runtime.GOOS == "windows" {
 		path += ".exe"
 	}
-	if ok, available := resolveUpdaterHelper(path, runtime.GOOS); available || ok != "" {
-		t.Fatalf("missing helper should not be available: path=%q available=%v", ok, available)
+	if got, available := resolveExecutable(path, runtime.GOOS); available || got != "" {
+		t.Fatalf("missing executable should not be available: path=%q available=%v", got, available)
 	}
-	if err := os.WriteFile(path, []byte("helper"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("binary"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
-		if got, available := resolveUpdaterHelper(path, runtime.GOOS); available || got != "" {
-			t.Fatalf("non-executable helper should not be available: path=%q available=%v", got, available)
+		if got, available := resolveExecutable(path, runtime.GOOS); available || got != "" {
+			t.Fatalf("non-executable file should not be available: path=%q available=%v", got, available)
 		}
 		if err := os.Chmod(path, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, available := resolveUpdaterHelper(path, runtime.GOOS)
+	got, available := resolveExecutable(path, runtime.GOOS)
 	if !available || got != path {
-		t.Fatalf("valid companion helper not detected: path=%q available=%v", got, available)
+		t.Fatalf("valid executable not detected: path=%q available=%v", got, available)
 	}
-	if got, available := resolveUpdaterHelper("relative-helper", runtime.GOOS); available || got != "" {
-		t.Fatalf("relative helper path must be rejected: path=%q available=%v", got, available)
+	if got, available := resolveExecutable("relative-executable", runtime.GOOS); available || got != "" {
+		t.Fatalf("relative executable path must be rejected: path=%q available=%v", got, available)
 	}
 }

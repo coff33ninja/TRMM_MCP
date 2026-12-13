@@ -1,7 +1,7 @@
 # Update Agent and Artifact Verification Specification
 
 Status: signed-manifest verification, platform planning and verified staging
-are implemented in the separate `trmm-mcp-update` CLI. The core MCP `update_check`
+are implemented in the embedded `trmm-mcp update` CLI. The core MCP `update_check`
 remains read-only. Explicitly approved activation is implemented for Windows
 portable EXE installations, with signature re-verification and rollback. MSI
 and Linux/macOS package-managed installations must use their native installers;
@@ -11,7 +11,7 @@ Linux/macOS portable activation and package-manager update automation remain fut
 
 Allow an AI agent to explain whether a newer release exists, which fixes it
 contains, which artifact matches the host, and what an update would change.
-When a human explicitly approves installation, a separate updater can verify,
+When a human explicitly approves installation, the embedded update CLI can verify,
 stage and apply the update safely.
 
 The MCP server must never silently update itself merely because an agent called
@@ -77,13 +77,13 @@ The existing `update_check` operation remains read-only. It may report:
 - whether manifest fields and artifact metadata are internally consistent.
 
 The core MCP tool does not yet verify the Sigstore bundle. Signature verification
-is performed by the separate `trmm-mcp-update` helper.
+is performed by the embedded `trmm-mcp update` CLI.
 
 It must not download or write files.
 
 ### Explicit update plan
 
-The `trmm-mcp-update plan` command produces a deterministic JSON plan
+The `trmm-mcp update plan` command produces a deterministic JSON plan
 containing the signed source release, target version, channel, tag, commit,
 publication time, release URL, host OS/architecture, selected artifact name
 and format, download URL, expected size/hash, and verified signer identity.
@@ -96,7 +96,7 @@ the host.
 
 ### Download and stage
 
-The separate `trmm-mcp-update stage` command implements verified staging
+The embedded `trmm-mcp update stage` command implements verified staging
 and requires explicit `--yes` approval. It:
 1. fetches the manifest and signature bundle over HTTPS from the pinned upstream
    repository;
@@ -114,7 +114,7 @@ The helper stages portable core binaries only. Windows portable activation
 is now available as a separate, explicitly approved CLI operation:
 
 ```powershell
-trmm-mcp-update activate --stage-dir <verified-stage-directory> --install <absolute-path-to-portable-trmm-mcp.exe> --yes
+trmm-mcp update activate --stage-dir <verified-stage-directory> --install <absolute-path-to-portable-trmm-mcp.exe> --yes
 ```
 
 Activation re-verifies the staged manifest signature, binds metadata and
@@ -227,7 +227,7 @@ Never retry a partially applied replacement without first reconciling state.
 1. [x] Sign release manifests with Sigstore from GitHub Actions.
 2. [x] Verify signature bundles in CI and in a Go verification package.
 3. [ ] Add signed-manifest status to the core MCP read-only release tools.
-4. [x] Add update planning and artifact selection in the separate updater CLI.
+4. [x] Add update planning and artifact selection in the embedded trmm-mcp update CLI.
 5. [x] Implement verified portable-binary staging, with no installation.
 6. [x] Implement explicitly approved Windows portable EXE activation, with signature re-verification, MSI/Program Files guards and rollback.
 7. [ ] Implement Linux/macOS portable activation with platform-specific safe replacement and rollback.

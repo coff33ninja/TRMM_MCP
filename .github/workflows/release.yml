@@ -62,9 +62,6 @@ jobs:
       - name: Build native validation binary
         run: go build -trimpath -o /tmp/trmm-mcp ./cmd/trmm-mcp
 
-      - name: Build signed updater helper
-        run: go build -trimpath -o /tmp/trmm-mcp-update ./cmd/trmm-mcp-update
-
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
@@ -100,9 +97,6 @@ jobs:
 
       - name: Build server
         run: go build -trimpath ./cmd/trmm-mcp
-
-      - name: Build signed updater helper
-        run: go build -trimpath ./cmd/trmm-mcp-update
 
       - name: Run AI-client installer tests
         working-directory: client-installer
@@ -190,11 +184,9 @@ jobs:
           msi_arm64="${RUNNER_TEMP}/trmm-mcp_${version}_windows_arm64.msi"
           PACKAGE_VERSION="$version" \
             BINARY_PATH="dist/trmm-mcp_windows_amd64_v1/trmm-mcp.exe" \
-            UPDATER_PATH="dist/trmm-mcp-update_windows_amd64_v1/trmm-mcp-update.exe" \
             bash scripts/package-msi.sh "$msi_x64" amd64
           PACKAGE_VERSION="$version" \
             BINARY_PATH="dist/trmm-mcp_windows_arm64_v8.0/trmm-mcp.exe" \
-            UPDATER_PATH="dist/trmm-mcp-update_windows_arm64_v8.0/trmm-mcp-update.exe" \
             bash scripts/package-msi.sh "$msi_arm64" arm64
           printf '%s  %s\n' "$(sha256sum "$msi_x64" | cut -d' ' -f1)" "$(basename "$msi_x64")" >> dist/checksums.txt
           printf '%s  %s\n' "$(sha256sum "$msi_arm64" | cut -d' ' -f1)" "$(basename "$msi_arm64")" >> dist/checksums.txt

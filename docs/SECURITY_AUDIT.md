@@ -234,7 +234,7 @@ remain as an audit trail.
   bundle. The 18 payloads include six core binaries, six updater binaries,
   four Linux packages and two Flatpak bundles. The release workflow verified
   the exact GitHub OIDC signer identity. Checksums use exact asset basenames.
-- **Windows portable activation:** the companion updater now supports a
+- **Windows portable activation:** the embedded update CLI now supports a
   separate, explicitly approved `activate --yes` operation for portable EXE
   installs. It re-verifies the signed manifest and staged artifact, checks
   embedded version/commit/platform, refuses MSI-managed installs by inspecting

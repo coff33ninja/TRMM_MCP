@@ -26,23 +26,19 @@ build_one() {
   local flatpak_arch="$1"
   local go_arch="$2"
   local goreleaser_arch="$3"
-  local server updater build_dir bundle
+  local server build_dir bundle
 
   if [[ -n "$dist_dir" ]]; then
     server="$dist_dir/trmm-mcp_linux_${goreleaser_arch}/trmm-mcp"
-    updater="$dist_dir/trmm-mcp-update_linux_${goreleaser_arch}/trmm-mcp-update"
   else
     server="$work/trmm-mcp-$go_arch"
-    updater="$work/trmm-mcp-update-$go_arch"
     local commit date ldflags
     commit="$(git rev-parse HEAD)"
     date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     ldflags="-s -w -X github.com/coff33ninja/trmm-mcp/internal/version.Version=$version -X github.com/coff33ninja/trmm-mcp/internal/version.Commit=$commit -X github.com/coff33ninja/trmm-mcp/internal/version.Date=$date -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false"
     GOOS=linux GOARCH="$go_arch" CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$server" ./cmd/trmm-mcp
-    GOOS=linux GOARCH="$go_arch" CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$updater" ./cmd/trmm-mcp-update
   fi
   test -s "$server"
-  test -s "$updater"
 
   flatpak install --user --noninteractive --arch="$flatpak_arch" flathub \
     "org.freedesktop.Platform//$runtime_version" \
@@ -53,7 +49,6 @@ build_one() {
     org.freedesktop.Sdk org.freedesktop.Platform "$runtime_version"
   mkdir -p "$build_dir/files/bin"
   install -m 0755 "$server" "$build_dir/files/bin/trmm-mcp"
-  install -m 0755 "$updater" "$build_dir/files/bin/trmm-mcp-update"
 
   # No host filesystem, home directory, D-Bus, device, or service access.
   # Config and cache remain in Flatpak's private per-app XDG directories.
@@ -72,9 +67,9 @@ build_one() {
       echo "Flatpak server version mismatch: $actual" >&2
       exit 1
     }
-    updater_version="$(flatpak run --user --command=trmm-mcp-update "$app_id" version)"
-    [[ "$updater_version" == "trmm-mcp-update $version" ]] || {
-      echo "Flatpak updater version mismatch: $updater_version" >&2
+    updater_version="$(flatpak run --user "$app_id" update version)"
+    [[ "$updater_version" == "trmm-mcp updater $version" ]] || {
+      echo "Embedded updater version mismatch: $updater_version" >&2
       exit 1
     }
     flatpak run --user --command=sh "$app_id" -c \

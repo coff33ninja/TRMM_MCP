@@ -1,4 +1,4 @@
-package main
+package updatercli
 
 import (
 	"context"
@@ -15,19 +15,13 @@ import (
 	"github.com/coff33ninja/trmm-mcp/internal/version"
 )
 
-func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "trmm-mcp-update:", err)
-		os.Exit(1)
-	}
-}
-
-func run(args []string) error {
+// Run executes the embedded update-management CLI from the primary binary.
+func Run(args []string) error {
 	if len(args) == 0 {
 		return usage()
 	}
 	if args[0] == "version" || args[0] == "--version" {
-		fmt.Printf("trmm-mcp-update %s\n", version.Version)
+		fmt.Printf("trmm-mcp updater %s\n", version.Version)
 		return nil
 	}
 	if args[0] == "activate" {
@@ -101,7 +95,7 @@ func printJSON(value any) error {
 }
 
 func usage() error {
-	return fmt.Errorf("usage: trmm-mcp-update <check|plan|stage|activate|version>; stage requires --yes; activate requires --stage-dir PATH --install PATH --yes (Windows portable EXE only)")
+	return fmt.Errorf("usage: trmm-mcp update <check|plan|stage|activate|version>; stage requires --yes; activate requires --stage-dir PATH --install PATH --yes (Windows portable EXE only)")
 }
 
 func runActivate(args []string) error {
@@ -128,11 +122,7 @@ func runActivate(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	result, err := update.ActivatePortable(ctx, update.ActivationRequest{
-		InstallPath: *installPath,
-		StageDir:    *stageDir,
-		Approved:    *yes,
-		Context:     ctx,
-		Verifier:    update.SigstoreVerifier{},
+		InstallPath: *installPath, StageDir: *stageDir, Approved: *yes, Context: ctx, Verifier: update.SigstoreVerifier{},
 	})
 	if err != nil {
 		return err

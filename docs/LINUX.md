@@ -1,6 +1,6 @@
 # Linux packages
 
-The project publishes native DEB and RPM packages for AMD64 and ARM64. Each package installs both `trmm-mcp` and `trmm-mcp-update` under `/usr/bin`, with documentation under `/usr/share/doc/trmm-mcp`.
+The project publishes native DEB and RPM packages for AMD64 and ARM64. Each package installs the single trmm-mcp executable under /usr/bin, with documentation under /usr/share/doc/trmm-mcp.
 
 Packages do not create a systemd service, open ports, change firewall rules, register AI clients, or write credentials. The server runs as an MCP stdio process launched by the MCP client unless the operator explicitly configures another transport.
 
@@ -34,7 +34,7 @@ Check the installed version:
 
 ```sh
 trmm-mcp -version
-trmm-mcp-update version
+trmm-mcp update version
 ```
 
 ## Configure
@@ -68,7 +68,7 @@ Package removal deletes the package-managed executables and documentation. The u
 
 ## Update safety
 
-The companion updater verifies signed release metadata and stages portable artifacts after explicit approval. It does not replace DEB/RPM-managed files. Always update these installations through `apt`, `dnf`, or the corresponding package manager so the package database remains accurate.
+The embedded trmm-mcp update command verifies signed release metadata and stages portable artifacts after explicit approval. It does not replace DEB/RPM-managed files. Always update these installations through `apt`, `dnf`, or the corresponding package manager so the package database remains accurate.
 
 ## CI validation coverage
 

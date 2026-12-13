@@ -20,8 +20,8 @@ flatpak run --user --command=sh "$app_id" -c \
 flatpak install --user --noninteractive --bundle --reinstall "$bundle1"
 actual="$(flatpak run --user "$app_id" -version)"
 [[ "$actual" == *"trmm-mcp 0.1.1"* ]] || { echo "Flatpak upgrade mismatch: $actual" >&2; exit 1; }
-updater="$(flatpak run --user --command=trmm-mcp-update "$app_id" version)"
-[[ "$updater" == "trmm-mcp-update 0.1.1" ]] || { echo "Flatpak updater mismatch: $updater" >&2; exit 1; }
+updater="$(flatpak run --user "$app_id" update version)"
+[[ "$updater" == "trmm-mcp updater 0.1.1" ]] || { echo "Flatpak embedded updater mismatch: $updater" >&2; exit 1; }
 flatpak run --user --command=sh "$app_id" -c \
   'test -s "$XDG_CONFIG_HOME/trmm-mcp/config.toml"'
 

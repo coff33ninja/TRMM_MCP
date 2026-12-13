@@ -30,40 +30,35 @@ type updateCheckInput struct {
 	Channel string `json:"channel,omitempty" jsonschema:"update channel: stable or prerelease (default stable)"`
 }
 
-type updaterHelper struct {
+type embeddedUpdater struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
 	Path      string `json:"path,omitempty"`
 }
 
-func updaterHelperInfo() updaterHelper {
-	name := "trmm-mcp-update"
+func embeddedUpdaterInfo() embeddedUpdater {
+	name := "trmm-mcp"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	override := strings.TrimSpace(os.Getenv("TRMM_MCP_UPDATE_PATH"))
 	executable, _ := os.Executable()
-	candidate := override
-	if candidate == "" && executable != "" {
-		candidate = filepath.Join(filepath.Dir(executable), name)
-	}
-	path, ok := resolveUpdaterHelper(candidate, runtime.GOOS)
-	return updaterHelper{Name: name, Available: ok, Path: path}
+	path, ok := resolveExecutable(executable, runtime.GOOS)
+	return embeddedUpdater{Name: name, Available: ok, Path: path}
 }
 
-func updaterActivationInfo(helper updaterHelper) map[string]any {
-	return updaterActivationInfoForOS(helper, runtime.GOOS)
+func embeddedUpdaterActivationInfo(helper embeddedUpdater) map[string]any {
+	return embeddedUpdaterActivationInfoForOS(helper, runtime.GOOS)
 }
 
-func updaterActivationInfoForOS(helper updaterHelper, goos string) map[string]any {
+func embeddedUpdaterActivationInfoForOS(helper embeddedUpdater, goos string) map[string]any {
 	supported := goos == "windows"
 	scope := "portable binary activation is not supported on this operating system; use the native installer or package manager"
 	installation := scope
 	var command []string
 	if supported {
 		scope = "Windows portable EXE only; MSI-managed and standard Program Files installations are rejected"
-		installation = "Windows portable EXE activation is supported by the companion updater after explicit approval; MSI-managed and standard Program Files installations are excluded. Stop the server first. Use native installers for MSI, DEB, RPM, PKG and Flatpak packages."
-		command = []string{"<updater_helper_path>", "activate", "--stage-dir", "<staging_dir>", "--install", "<portable_exe_path>", "--yes"}
+		installation = "Windows portable EXE activation is supported by the embedded update CLI after explicit approval; MSI-managed and standard Program Files installations are excluded. Stop the server first. Use native installers for MSI, DEB, RPM, PKG and Flatpak packages."
+		command = []string{"<trmm_mcp_executable_path>", "update", "activate", "--stage-dir", "<staging_dir>", "--install", "<portable_exe_path>", "--yes"}
 		if helper.Available {
 			command[0] = helper.Path
 		}
@@ -74,7 +69,7 @@ func updaterActivationInfoForOS(helper updaterHelper, goos string) map[string]an
 		"updater_activation_platform":                       goos,
 		"updater_activation_supported":                      supported,
 		"updater_activation_scope":                          scope,
-		"updater_activation_helper_available":               helper.Available,
+		"updater_activation_executable_available":           helper.Available,
 		"updater_activation_command_template":               command,
 		"updater_activation_requires_explicit_approval":     supported,
 		"updater_activation_requires_server_stopped":        supported,
@@ -86,7 +81,7 @@ func updaterActivationInfoForOS(helper updaterHelper, goos string) map[string]an
 		"mcp_update_check_read_only":                        true,
 	}
 }
-func resolveUpdaterHelper(candidate, goos string) (string, bool) {
+func resolveExecutable(candidate, goos string) (string, bool) {
 	if candidate == "" || !filepath.IsAbs(candidate) {
 		return "", false
 	}
@@ -109,12 +104,12 @@ func (s *Server) registerReleaseTools(srv *mcp.Server) {
 	addReadTool(srv, "release_latest", "Read the latest published project release for the stable or prerelease channel from the official GitHub repository. Returns release notes and, when published, the validated machine-readable artifact manifest. Read-only; requires outbound GitHub API access.", s.toolReleaseLatest)
 	addReadTool(srv, "release_history", "Read a bounded history of published project releases. Supports all, stable or prerelease channels. Read-only; requires outbound GitHub API access.", s.toolReleaseHistory)
 	addReadTool(srv, "release_notes", "Read the exact release notes for a published semantic version or tag. Read-only; requires outbound GitHub API access.", s.toolReleaseNotes)
-	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports helper availability, plan/stage commands and whether the companion updater supports explicitly approved Windows portable EXE activation. This MCP tool is read-only; package-managed installations must use their native installer.", s.toolUpdateCheck)
+	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports embedded updater availability, plan/stage commands and whether explicitly approved Windows portable EXE activation is supported. This MCP tool is read-only; package-managed installations must use their native installer.", s.toolUpdateCheck)
 }
 func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ projectInfoInput) (*mcp.CallToolResult, any, error) {
-	helper := updaterHelperInfo()
-	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "updater_helper": helper}
-	for key, value := range updaterActivationInfo(helper) {
+	helper := embeddedUpdaterInfo()
+	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "embedded_updater": helper}
+	for key, value := range embeddedUpdaterActivationInfo(helper) {
 		info[key] = value
 	}
 	return s.jsonResponse(info)
@@ -232,11 +227,11 @@ func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in
 	if latest == nil {
 		return nil, nil, fmt.Errorf("no published %s release was found", channel)
 	}
-	helper := updaterHelperInfo()
+	helper := embeddedUpdaterInfo()
 	var planCommand, stageCommand []string
 	if helper.Available {
-		planCommand = []string{helper.Path, "plan", "--channel", channel}
-		stageCommand = []string{helper.Path, "stage", "--channel", channel, "--yes"}
+		planCommand = []string{helper.Path, "update", "plan", "--channel", channel}
+		stageCommand = []string{helper.Path, "update", "stage", "--channel", channel, "--yes"}
 	}
 	result := map[string]any{
 		"installed_version":                        version.Version,
@@ -246,13 +241,13 @@ func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in
 		"release_notes_tool":                       "release_notes",
 		"update_available":                         false,
 		"comparison":                               "unavailable",
-		"companion_updater":                        helper,
+		"embedded_updater":                         helper,
 		"updater_plan_command":                     planCommand,
 		"updater_stage_command":                    stageCommand,
-		"signature_verification":                   "The MCP check is metadata-only. The companion updater verifies the Sigstore manifest before staging and re-verifies it before Windows portable activation.",
+		"signature_verification":                   "The MCP check is metadata-only. The embedded update CLI verifies the Sigstore manifest before staging and re-verifies it before Windows portable activation.",
 		"updater_stage_requires_explicit_approval": true,
 	}
-	for key, value := range updaterActivationInfo(helper) {
+	for key, value := range embeddedUpdaterActivationInfo(helper) {
 		result[key] = value
 	}
 	cmp, compareErr := releases.CompareVersions(version.Version, latest.TagName)

@@ -147,9 +147,7 @@ releases and publishes direct executable assets plus native packages:
 | macOS AMD64/ARM64 | Unsigned `.pkg` installer | Stable only |
 
 GoReleaser uses the `binary` format for direct executable assets. Each
-supported OS/architecture pair now publishes both `trmm-mcp` and the separate
-`trmm-mcp-update` helper. Linux DEB/RPM packages include both executables under
-`/usr/bin`, and the Windows MSI includes both the core server and companion updater. nFPM
+supported OS/architecture pair publishes one `trmm-mcp` executable with the MCP server and signed-update CLI integrated. Linux DEB/RPM, Windows MSI, Flatpak and macOS PKG installers all package that same single executable. nFPM
 builds the Linux packages. `nfpm.msi.yaml` and
 `scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
 v2.49.2. MSI packages install the executable and documentation under the
@@ -245,7 +243,7 @@ access to this repository. The token is used only for GitHub API reads and is
 never included in tool results or logs. A public repository can use unauthenticated
 release metadata requests within GitHub's rate limits.
 
-The separate `trmm-mcp-update` helper now verifies the Sigstore manifest,
+The embedded `trmm-mcp update` CLI now verifies the Sigstore manifest,
 selects the host's portable core binary, checks its SHA-256 and embedded build
 identity, and stages it after explicit `--yes` approval. It never installs or
 replaces the running server. Update apply, restart coordination and rollback
@@ -320,5 +318,5 @@ must not silently fall back to a hardcoded version.
 - **macOS PKG:** stable-only AMD64/ARM64 packages install the server and updater under `/usr/local/bin`. Native macOS CI passed install, upgrade, reinstall/repair and uninstall. Packages are currently unsigned and not notarized; Apple Developer ID signing remains pending.
 - **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49139423098` passed the complete matrix and published the 21-asset `v0.1.0-rc.2.dev.22.1` release; its manifest lists 18 payload artifacts.
 - **Installer lifecycle CI:** `scripts/test-msi-lifecycle.ps1`, `scripts/test-linux-package-lifecycle.sh`, `scripts/test-flatpak-lifecycle.sh` and `scripts/test-macos-pkg-lifecycle.sh` run only on disposable GitHub-hosted runners. They must never install packages on a developer workstation or the user's KUSANAGI machine.
-- **Update activation:** the separate updater verifies and stages signed portable binaries. Explicit Windows portable EXE activation re-verifies the manifest, rejects MSI-managed and standard Program Files installs, retains a rollback copy and restores the prior executable if post-swap version/commit verification fails. MSI/DEB/RPM/PKG/Flatpak updates remain the responsibility of their native installer/package manager.
+- **Update activation:** the embedded update CLI verifies and stages signed portable binaries. Explicit Windows portable EXE activation re-verifies the manifest, rejects MSI-managed and standard Program Files installs, retains a rollback copy and restores the prior executable if post-swap version/commit verification fails. MSI/DEB/RPM/PKG/Flatpak updates remain the responsibility of their native installer/package manager.
 - **Deferred distribution/signing:** Authenticode signing, Apple Developer ID signing/notarization, a public Homebrew tap, and Flathub publication remain deferred. The GitHub-hosted Flatpak bundles are available directly from releases.

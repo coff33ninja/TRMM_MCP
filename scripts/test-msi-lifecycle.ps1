@@ -11,18 +11,14 @@ try {
     $packages = @()
     foreach ($version in $versions) {
         $server = Join-Path $work "trmm-mcp-$version.exe"
-        $updater = Join-Path $work "trmm-mcp-update-$version.exe"
         $msi = Join-Path $work "trmm-mcp-$version.msi"
         $ldflags = "-s -w -X github.com/coff33ninja/trmm-mcp/internal/version.Version=$version -X github.com/coff33ninja/trmm-mcp/internal/version.Commit=installer-test -X github.com/coff33ninja/trmm-mcp/internal/version.Date=2026-12-13T00:00:00Z -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false"
         & go build -trimpath -ldflags $ldflags -o $server ./cmd/trmm-mcp
         if ($LASTEXITCODE -ne 0) { throw "Server build failed for $version" }
-        & go build -trimpath -ldflags $ldflags -o $updater ./cmd/trmm-mcp-update
-        if ($LASTEXITCODE -ne 0) { throw "Updater build failed for $version" }
         $env:PACKAGE_ARCH = 'amd64'
         $env:PACKAGE_VERSION = $version
         $env:MSI_PRODUCT_VERSION = ($version -split '[-+]')[0]
         $env:BINARY_PATH = $server
-        $env:UPDATER_PATH = $updater
         & go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2 package --config nfpm.msi.yaml --packager msi --target $msi
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msi)) { throw "MSI packaging failed for $version" }
         $packages += $msi
@@ -65,8 +61,9 @@ try {
     $p = Start-Process msiexec.exe -ArgumentList $installArgs -Wait -PassThru
     if ($p.ExitCode -notin @(0, 3010)) { throw "Initial per-user MSI install failed: $($p.ExitCode)" }
     $serverPath = Join-Path $installDir 'trmm-mcp.exe'
-    $updaterPath = Join-Path $installDir 'trmm-mcp-update.exe'
-    if (-not (Test-Path $serverPath) -or -not (Test-Path $updaterPath)) { throw "MSI did not install both executables to the default per-user path: $installDir" }
+    if (-not (Test-Path $serverPath)) { throw "MSI did not install the executable to the default per-user path: $installDir" }
+    $embeddedVersion = (& $serverPath update version | Out-String).Trim()
+    if ($embeddedVersion -notmatch [regex]::Escape("trmm-mcp updater $($versions[0])")) { throw "Embedded updater command is unavailable: $embeddedVersion" }
     if (-not (Test-Path (Join-Path $installDir 'README.md'))) { throw 'MSI did not install its documentation payload.' }
     $v = (& $serverPath -version | Out-String).Trim()
     if ($v -notmatch [regex]::Escape("trmm-mcp $($versions[0])")) { throw "Unexpected initial installed version: $v" }
@@ -80,29 +77,28 @@ try {
         if ($p.ExitCode -notin @(0, 3010)) { throw "MSI upgrade to $($versions[$index]) failed: $($p.ExitCode)" }
         $v = (& $serverPath -version | Out-String).Trim()
         if ($v -notmatch [regex]::Escape("trmm-mcp $($versions[$index])")) { throw "Upgrade did not install $($versions[$index]) at the original path: $v" }
-        if (-not (Test-Path $updaterPath)) { throw 'Updater helper disappeared during upgrade.' }
+        $embeddedVersion = (& $serverPath update version | Out-String).Trim()
+        if ($embeddedVersion -notmatch [regex]::Escape("trmm-mcp updater $($versions[$index])")) { throw "Embedded updater did not upgrade with the server: $embeddedVersion" }
         $products = @($installer.RelatedProducts($upgradeCode))
         if ($products.Count -ne 1) { throw "Upgrade left an unexpected number of registered products: $($products.Count)." }
     }
 
-    Remove-Item $updaterPath -Force
-    if (Test-Path $updaterPath) { throw 'Could not remove updater to exercise repair.' }
     $repairArgs = @('/fomus', $packages[3], '/qn', '/norestart')
     $p = Start-Process msiexec.exe -ArgumentList $repairArgs -Wait -PassThru
     if ($p.ExitCode -notin @(0, 3010)) { throw "MSI repair failed: $($p.ExitCode)" }
     $v = (& $serverPath -version | Out-String).Trim()
     if ($v -notmatch 'trmm-mcp 0\.1\.1') { throw "Repair left an unexpected version: $v" }
-    if (-not (Test-Path $updaterPath)) { throw 'MSI repair did not restore the missing updater executable.' }
+    $embeddedVersion = (& $serverPath update version | Out-String).Trim()
+    if ($embeddedVersion -notmatch 'trmm-mcp updater 0\.1\.1') { throw "MSI repair did not restore the embedded updater command: $embeddedVersion" }
 
     $uninstallArgs = @('/x', $packages[3], '/qn', '/norestart')
     $p = Start-Process msiexec.exe -ArgumentList $uninstallArgs -Wait -PassThru
     if ($p.ExitCode -notin @(0, 3010)) { throw "MSI uninstall failed: $($p.ExitCode)" }
     if (Test-Path $serverPath) { throw 'Server executable remains after uninstall.' }
-    if (Test-Path $updaterPath) { throw 'Updater executable remains after uninstall.' }
     if (@($installer.RelatedProducts($upgradeCode)).Count -ne 0) { throw 'Windows Installer still reports the product as installed after uninstall.' }
-    Write-Host 'MSI lifecycle passed: default per-user install, same-version prerelease upgrades, prerelease-to-stable upgrade, stable major upgrade, repair, and uninstall.'
+    Write-Host 'MSI lifecycle passed: single-binary per-user install, embedded updater, same-version prerelease upgrades, prerelease-to-stable upgrade, stable major upgrade, repair, and uninstall.'
 }
 finally {
-    Remove-Item Env:PACKAGE_ARCH,Env:PACKAGE_VERSION,Env:MSI_PRODUCT_VERSION,Env:BINARY_PATH,Env:UPDATER_PATH -ErrorAction SilentlyContinue
+    Remove-Item Env:PACKAGE_ARCH,Env:PACKAGE_VERSION,Env:MSI_PRODUCT_VERSION,Env:BINARY_PATH -ErrorAction SilentlyContinue
     Pop-Location
 }
