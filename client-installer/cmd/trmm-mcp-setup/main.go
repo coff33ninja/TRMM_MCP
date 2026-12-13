@@ -5,9 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/plan"
 )
 
@@ -29,6 +31,10 @@ func main() {
 		detect(os.Args[2:])
 	case "plan":
 		makePlan(os.Args[2:])
+	case "apply":
+		applyRegistration(os.Args[2:])
+	case "undo":
+		undoRegistration(os.Args[2:])
 	case "version":
 		fmt.Println("trmm-mcp-setup dev (development build)")
 	case "help", "-h", "--help":
@@ -166,16 +172,98 @@ func makePlan(args []string) {
 	fmt.Println(report.Notice)
 }
 
+func applyRegistration(args []string) {
+	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
+	clientID := fs.String("client", "", "file-managed client ID: claude-desktop, cursor or windsurf")
+	binary := fs.String("binary", "", "absolute path to trmm-mcp executable")
+	backup := fs.String("backup", "", "absolute path for the transaction backup")
+	name := fs.String("name", "trmm-mcp", "MCP server name")
+	mode := fs.String("mode", "standalone", "standalone or integrated")
+	config := fs.String("config", "", "absolute core config path for integrated mode")
+	confirm := fs.Bool("yes", false, "confirm modifying the selected client configuration")
+	if err := fs.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	if fs.NArg() != 0 || !*confirm {
+		fmt.Fprintln(os.Stderr, "apply requires --yes and does not accept positional arguments")
+		os.Exit(2)
+	}
+	if *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" {
+		fmt.Fprintln(os.Stderr, "apply currently supports only claude-desktop, cursor and windsurf JSON adapters")
+		os.Exit(2)
+	}
+	detected := clients.NewDetector().DetectAll()
+	var selected *clients.Client
+	for i := range detected {
+		if detected[i].ID == *clientID {
+			selected = &detected[i]
+			break
+		}
+	}
+	if selected == nil || !selected.Detected || len(selected.ConfigPaths) == 0 {
+		fmt.Fprintln(os.Stderr, "selected client or its known configuration target was not detected")
+		os.Exit(2)
+	}
+	serverArgs := []string{"-standalone"}
+	if *mode == "integrated" {
+		if *config == "" || !filepath.IsAbs(*config) {
+			fmt.Fprintln(os.Stderr, "integrated mode requires an absolute --config path")
+			os.Exit(2)
+		}
+		serverArgs = []string{"-config", filepath.Clean(*config)}
+	} else if *mode != "standalone" {
+		fmt.Fprintln(os.Stderr, "mode must be standalone or integrated")
+		os.Exit(2)
+	}
+	result, err := configedit.Apply(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(result); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func undoRegistration(args []string) {
+	fs := flag.NewFlagSet("undo", flag.ContinueOnError)
+	backup := fs.String("backup", "", "absolute path to the transaction backup created by apply")
+	if err := fs.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	if fs.NArg() != 0 || *backup == "" {
+		fmt.Fprintln(os.Stderr, "undo requires --backup and does not accept positional arguments")
+		os.Exit(2)
+	}
+	result, err := configedit.Undo(*backup)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(result); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
 func usage() {
 	fmt.Print(strings.TrimSpace(`trmm-mcp-setup - optional AI-client registration helper
 
 Usage:
   trmm-mcp-setup detect [--json]
   trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--config PATH] [--json]
+  trmm-mcp-setup apply --client <claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--name NAME]
+  trmm-mcp-setup undo --backup PATH
   trmm-mcp-setup version
   trmm-mcp-setup help
 
-detect and plan are read-only. They do not launch AI clients or edit files.
-Registration and removal are not implemented in this preview.
+detect and plan are read-only. apply requires explicit --yes and a separate backup path.
+undo restores only when the configuration has not changed since apply.
+Apply/undo currently support Claude Desktop, Cursor and Windsurf JSON configs.
 `) + "\n")
 }

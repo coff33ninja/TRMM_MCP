@@ -332,8 +332,9 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [x] Write `docs/CLIENT_INSTALLER_SPEC.md` with component boundaries, CLI contract, initial support matrix, dry-run/apply/undo model, transaction ownership and test requirements.
 - [x] Create a separate Go module with an explicit compatibility contract at `client-installer/`.
 - [x] Inventory the initial client set and their documented MCP registration formats.
-- [ ] Complete read-only detection and dry-run planning for all adapters; file-based JSON conflict inspection is implemented, while CLI-managed conflict inspection remains open.
-- [ ] Add backed-up, reversible registration and unregistration.
+- [x] Implement read-only detection/planning and JSON conflict inspection for Claude Desktop, Cursor and Windsurf.
+- [x] Implement explicit, backed-up apply/undo transactions for those three JSON adapters, including hash-guarded rollback.
+- [ ] Add CLI-managed conflict inspection and registration for Claude Code, Codex CLI, OpenCode and VS Code Copilot.
 - [ ] Add per-client version-aware tests and clear partial-failure reporting.
 - [ ] Keep manual registration available for unsupported clients.
 

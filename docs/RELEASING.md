@@ -12,9 +12,11 @@ assume a planned feature is available until its implementation and tests exist.
 
 - Git history records source changes.
 - A signed-off Git tag identifies the exact source revision used for a release.
-- `VERSION` contains the version for the current development/release preparation
-  state. It must match the version in a release tag after removing the leading
-  `v`.
+- `VERSION` contains the current SemVer release line. The automatic development
+  workflow preserves an existing prerelease identifier and appends a unique
+  `.dev` run suffix; for a stable baseline it increments the patch and adds a
+  unique `-dev` suffix. Manually created RC/stable tags must still match
+  `VERSION` exactly after removing the leading `v`.
 - `CHANGELOG.md` is the human-maintained record of user-visible changes.
 - Build metadata records the version, full/short Git commit, and UTC build time.
 
@@ -29,8 +31,9 @@ Use Semantic Versioning (`MAJOR.MINOR.PATCH`):
 - **MINOR**: backward-compatible functionality.
 - **PATCH**: backward-compatible bug fixes and security fixes.
 
-Prereleases use SemVer identifiers, for example `0.2.0-rc.1` and
-`0.2.0-rc.2`. Git tags add the conventional `v` prefix:
+Prereleases use SemVer identifiers, for example `0.2.0-rc.1`,
+`0.2.0-rc.2`, and automated development builds such as
+`0.2.0-rc.2.dev.104.1`. Git tags add the conventional `v` prefix:
 
 - Candidate: `v0.2.0-rc.1`
 - Next candidate: `v0.2.0-rc.2`
@@ -78,12 +81,31 @@ published and verified.
 
 ## Release channels
 
-### Continuous integration builds
+### Automatic development prereleases
 
-Every pull request and push to the protected development branch should run
-format/test, race, vet, build, and vulnerability checks. These are validation
-builds, not releases. CI may retain temporary workflow artifacts for debugging,
-but must not publish a GitHub Release or mint a version tag.
+Every successful push to `main` automatically publishes a uniquely versioned
+GitHub development prerelease, but only after the Linux test/race/vet/build/
+vulnerability job and the native Ubuntu, Windows and macOS test/build matrix
+have all passed. Pull requests never publish releases.
+
+The workflow derives its version from `VERSION` and appends a unique run
+identifier. If `VERSION` is already a prerelease, it appends `.dev.RUN_NUMBER.RUN_ATTEMPT`
+(for the current `0.1.0-rc.2` baseline, the result looks like
+`0.1.0-rc.2.dev.104.1`, which sorts after RC.2 under SemVer). If `VERSION` is a
+stable version, it increments the patch component and adds
+`-dev.RUN_NUMBER.RUN_ATTEMPT` (for example, `0.1.1-dev.104.1` after `0.1.0`).
+It creates and pushes that tag from the exact tested commit,
+then builds direct binaries and Linux packages, generates checksums, creates a
+machine-readable release manifest, and signs/verifies that manifest using
+GitHub OIDC and Cosign. Development releases are always prereleases and are
+never marked as the latest release. Stable MSI packages are not built for this
+channel. Development release notes are extracted from `[Unreleased]` in the
+changelog.
+
+A failed validation job cannot create a tag or publish a release. If packaging
+or signing fails after the tag is created, the run is failed and the tag is
+retained for auditability; a subsequent workflow run receives a new unique
+version. Do not move or delete the failed run's tag as a routine retry.
 
 ### Release candidates
 
@@ -135,8 +157,9 @@ cannot be represented by MSI's three-part numeric product version.
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The next tagged release is still required to validate the complete
-GitHub publication flow.
+successfully. The next successful main-branch run will validate automatic
+binary/package publication and signed development metadata on GitHub. A manual
+stable-tag run is still required to validate the stable-only MSI publication.
 
 Flatpak remains deferred until a sandbox permission and host integration model
 is proven suitable for a headless systems MCP bridge. A signed/notarized macOS
@@ -175,10 +198,12 @@ versions and never download or install anything.
 
 The existing `v0.1.0-rc.2` release predates this feature. Its manifest was
 generated and validated locally against the real published release metadata
-and six asset checksums, but was not uploaded or signed. The release workflow
-now signs the final manifest with Cosign keyless GitHub OIDC, verifies the exact
-workflow/tag identity, and uploads the Sigstore bundle plus final checksums.
-A real tagged run is still required to validate the signing flow end-to-end.
+and six asset checksums, but was not uploaded or signed. Both automatic
+main-branch development publication and manual tagged publication now sign the
+final manifest with Cosign keyless GitHub OIDC, verify their own exact
+workflow identity, and upload the Sigstore bundle plus final checksums. The
+first successful main push will validate the development workflow end-to-end;
+a manual RC/stable tag run will separately validate the tagged workflow.
 
 The repository is currently private. Standalone MCP deployments need
 `TRMM_RELEASE_GITHUB_TOKEN` set to a fine-grained token with read-only Contents
@@ -218,12 +243,12 @@ must not silently fall back to a hardcoded version.
 
 - CI workflows use the minimum GitHub token permissions required.
 - Test workflows use read-only repository permissions.
-- Release publishing requires `contents: write` only in the release job.
+- Release publishing requires `contents: write` only in the development-release and tagged-release jobs; validation jobs remain read-only.
 - Do not expose Tactical RMM credentials or local config to CI.
 - Do not run live Tactical integration tests in release CI unless a separate,
   explicitly configured and approved secret environment exists. Normal release
   validation must not make changes to customer machines.
-- Never publish or create tags without explicit maintainer approval.
+- Automatic `-dev` tags are created only by the successful main-branch release job described above. Manual RC and stable tags still require explicit maintainer approval. Never manually move, overwrite or delete a published tag.
 - Do not force-push, move tags, delete releases, or overwrite assets as a routine
   retry strategy. Diagnose and correct the workflow first.
 
@@ -243,7 +268,7 @@ must not silently fall back to a hardcoded version.
 - [ ] Verify the manifest Sigstore bundle against the exact repository/workflow/tag identity and GitHub OIDC issuer.
 - [ ] Confirm the Windows MSI signing status is accurately disclosed; the current packages are unsigned.
 - [ ] Review the generated release-note excerpt against the changelog.
-- [ ] Obtain explicit approval before creating/pushing the tag or publishing.
+- [ ] For manual RC/stable releases, obtain explicit approval before creating/pushing the tag or publishing. Main-branch development prereleases are automated after CI.
 - [ ] After publishing, verify release classification, assets, checksums and notes.
 - [ ] Record the final tag, commit, workflow run and artifact list.
 
@@ -254,5 +279,5 @@ must not silently fall back to a hardcoded version.
 - Phase 3 packaging: `.goreleaser.yaml` validated with GoReleaser v2.20.6. A clean snapshot built six direct Windows/Linux/macOS AMD64/ARM64 binaries and four Linux DEB/RPM packages, with no ZIP/TAR archives. The MSI builder generated both Windows architectures; the AMD64 MSI passed local per-user install, 0.1.0-to-0.1.1 major upgrade and uninstall tests. The release workflow passes the correct GoReleaser output paths to the MSI builder. These packaging changes remain unpublished.
 - Phase 4 release automation: `.github/workflows/release.yml` validates tag/version/changelog consistency, runs Linux race tests, vet and govulncheck, extracts the exact Keep a Changelog section outside the GoReleaser clean directory, and publishes with pinned GoReleaser v2.20.6. Workflow syntax passes actionlint.
 - Release validation helpers: `scripts/check-release.sh` validates SemVer, VERSION, changelog section, clean source and exact tag commit. `scripts/extract-release-notes.sh` extracts only the matching version section. Both passed positive/negative fixture tests.
-- CI workflow includes Go formatting, race tests, vet, builds, pinned govulncheck, Windows AMD64/ARM64 MSI packaging smoke tests, and the separate AI-client installer module. The installer module is tested and built on native Ubuntu/Windows/macOS runners. The updated workflows pass local actionlint validation; GitHub CI has not yet run against this worktree.
+- CI workflow includes Go formatting, race tests, vet, builds, pinned govulncheck, Windows AMD64/ARM64 MSI packaging smoke tests, and the separate AI-client installer module. The installer module is tested and built on native Ubuntu/Windows/macOS runners. Successful main-branch runs now publish uniquely versioned, signed development prereleases after the full validation matrix; development tags are excluded from the manual tagged-release workflow. Stable releases are explicitly marked as latest only after publication.
 - Main-branch CI passed for the release workflow fix (run `49104040247`). The first tag `v0.1.0-rc.1` passed validation and six-target builds but was not published because of an unresolved temporary-path argument. The corrected workflow was validated with a local GoReleaser snapshot and published `v0.1.0-rc.2` successfully. Release workflow run `49104234193` passed every job.

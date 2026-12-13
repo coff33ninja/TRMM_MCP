@@ -17,9 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added CI smoke tests that build both Windows architectures and generate both MSI packages.
 - Documented the independent project vision, architecture boundaries, native packaging direction, optional AI-client installer, and controlled update model.
 - Added the detailed AI-client installer specification and corrected Claude Desktop, Codex CLI and OpenCode registration examples against current client documentation.
-- Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and a no-write registration-plan preview. Claude Desktop, Cursor and Windsurf JSON configurations now receive duplicate-key, syntax, and registration-conflict inspection; no configuration writes are implemented.
+- Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and registration-plan previews. Claude Desktop, Cursor and Windsurf JSON adapters now support explicit, backed-up apply/undo transactions with duplicate-key and conflict protection, atomic replacement, and post-apply hash checks that prevent undo from overwriting subsequent user edits. CLI-managed clients remain preview-only.
 - Added the update-agent specification covering Sigstore release identity, artifact verification, explicit update approval, staging and rollback.
-- Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests; a real tagged run is still pending.
+- Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests.
+- Added automatic, uniquely versioned development prereleases after successful main-branch CI, including signed release manifests; stable releases remain manually approved and alone can be marked latest.
 
 ## [0.1.0-rc.2] - 2026-12-13
 

@@ -58,7 +58,9 @@ is settled.
    write to a temporary sibling, validate the result, then atomically replace.
    Keep a transaction record so `undo` can restore the exact previous bytes.
 7. **Preserve user data:** modify only the named MCP server entry. Preserve
-   unrelated entries, comments, formatting, file permissions and encoding.
+   unrelated JSON entries and file permissions. JSON formatting may be
+   normalized on apply; comments/JSONC are not supported by these adapters.
+   Undo must restore the exact original bytes and encoding.
 8. **No secrets:** never copy API keys, tokens or passwords into client
    configuration. Use environment-variable references only where a client
    explicitly supports them. The Tactical API key remains in the protected
@@ -68,12 +70,7 @@ is settled.
 10. **Report partial failure:** one client failing must not prevent successful
     work with other clients. Return per-client status and a safe recovery step.
 
-The current preview performs read-only conflict inspection for the three JSON
-file adapters (Claude Desktop, Cursor and Windsurf). It detects malformed JSON,
-duplicate object keys, invalid `mcpServers` values, identical existing
-registrations and conflicting server-name ownership. It never edits files.
-CLI-managed clients still report conflict inspection as unsupported until
-client-specific list/read commands are validated.
+Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. CLI-managed clients remain detection/plan only; their conflict inspection and transactions are not implemented. JSON formatting is normalized on apply; exact bytes are restored on undo.
 
 ## 4. CLI contract
 
@@ -83,12 +80,10 @@ Initial command shape:
   configuration locations and support level. Read-only.
 - `trmm-mcp-setup plan [--client ID|all] [--scope user|project] [--config PATH]`:
   print a deterministic plan. Read-only.
-- `trmm-mcp-setup apply [--plan FILE]`: apply a reviewed plan. Require an
-  explicit non-interactive confirmation flag when no terminal is attached.
+- `trmm-mcp-setup apply --client ID --binary PATH --backup PATH --yes`: apply a reviewed file-adapter plan. `--yes` is mandatory and the transaction backup path must be explicit.
 - `trmm-mcp-setup status [--json]`: compare managed registrations with the
   actual client configuration and executable path.
-- `trmm-mcp-setup undo [--client ID] [--transaction ID]`: restore a backup
-  or remove only the exact registration created by this installer.
+- `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
 - `trmm-mcp-setup doctor [--json]`: validate executable paths, client config
   syntax, permissions, duplicate names and MCP command reachability.
 

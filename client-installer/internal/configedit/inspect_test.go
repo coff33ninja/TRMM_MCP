@@ -3,7 +3,6 @@ package configedit
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -13,7 +12,7 @@ func TestInspectMissingAndExistingRegistrations(t *testing.T) {
 	if missing.Status != "not-present" || missing.ConflictCheck != "performed" {
 		t.Fatalf("missing inspection = %#v", missing)
 	}
-	data := `{"theme":"dark","mcpServers":{"other":{"command":"other","args":[]},"trmm-mcp":{"command":"C:/tools/trmm-mcp.exe","args":["-standalone"]}}}`
+	data := "{\"theme\":\"dark\",\"mcpServers\":{\"other\":{\"command\":\"other\",\"args\":[]},\"trmm-mcp\":{\"command\":\"C:/tools/trmm-mcp.exe\",\"args\":[\"-standalone\"]}}}"
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -29,11 +28,11 @@ func TestInspectMissingAndExistingRegistrations(t *testing.T) {
 
 func TestInspectRejectsMalformedAndDuplicateJSON(t *testing.T) {
 	for _, input := range []string{
-		`{"mcpServers":`,
-		`{"mcpServers":{},"mcpServers":{}}`,
-		`{"mcpServers":{"x":{"command":"a","command":"b"}}}`,
-		`[]`,
-		`{"mcpServers":[]}`,
+		"{\"mcpServers\":",
+		"{\"mcpServers\":{},\"mcpServers\":{}}",
+		"{\"mcpServers\":{\"x\":{\"command\":\"a\",\"command\":\"b\"}}}",
+		"[]",
+		"{\"mcpServers\":[]}",
 	} {
 		path := filepath.Join(t.TempDir(), "mcp.json")
 		if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
@@ -59,8 +58,5 @@ func TestInspectDoesNotModifyFile(t *testing.T) {
 	}
 	if string(got) != original {
 		t.Fatal("inspection modified configuration bytes")
-	}
-	if strings.TrimSpace(string(got)) == "" {
-		t.Fatal("unexpected empty config")
 	}
 }

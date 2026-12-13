@@ -62,4 +62,4 @@ release:
   name_template: "trmm-mcp {{ .Tag }}"
   prerelease: auto
   mode: replace
-  make_latest: true
+  make_latest: false

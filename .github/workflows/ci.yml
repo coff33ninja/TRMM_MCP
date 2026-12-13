@@ -37,7 +37,17 @@ jobs:
         run: |
           python -m json.tool docs/release-manifest.schema.json > /dev/null
           bash -n scripts/generate-release-manifest.sh
+          bash -n scripts/extract-unreleased-notes.sh
+          bash -n scripts/next-development-version.sh
           bash -n scripts/package-msi.sh
+          printf '0.1.0-rc.2\n' > "$RUNNER_TEMP/rc-version"
+          rc_version="$(GITHUB_RUN_NUMBER=104 GITHUB_RUN_ATTEMPT=1 bash scripts/next-development-version.sh "$RUNNER_TEMP/rc-version")"
+          test "$rc_version" = "0.1.0-rc.2.dev.104.1"
+          printf '0.1.0\n' > "$RUNNER_TEMP/stable-version"
+          stable_version="$(GITHUB_RUN_NUMBER=104 GITHUB_RUN_ATTEMPT=1 bash scripts/next-development-version.sh "$RUNNER_TEMP/stable-version")"
+          test "$stable_version" = "0.1.1-dev.104.1"
+          bash scripts/extract-unreleased-notes.sh "$rc_version" "$RUNNER_TEMP/dev-release-notes.md"
+          test -s "$RUNNER_TEMP/dev-release-notes.md"
 
       - name: Build release manifest generator
         run: go build -trimpath -o /tmp/release-manifest ./cmd/release-manifest
@@ -119,3 +129,88 @@ jobs:
       - name: Build AI-client installer
         working-directory: client-installer
         run: go build -trimpath ./cmd/trmm-mcp-setup
+
+  development-release:
+    name: Publish automatic development prerelease
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [test, platform-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Check out full Git history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Create unique development tag
+        id: version
+        shell: bash
+        run: |
+          version="$(bash scripts/next-development-version.sh)"
+          tag="v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "Refusing to overwrite existing tag ${tag}" >&2
+            exit 1
+          fi
+          git tag "${tag}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${tag}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Created ${tag} for ${GITHUB_SHA}"
+
+      - name: Generate development release notes
+        run: bash scripts/extract-unreleased-notes.sh "${{ steps.version.outputs.version }}" "${RUNNER_TEMP}/release-notes.md"
+
+      - name: Build and publish development release
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "v2.20.6"
+          args: release --clean --release-notes="${{ runner.temp }}/release-notes.md"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate machine-readable release manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/generate-release-manifest.sh "${{ steps.version.outputs.tag }}" "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Sign development release manifest with GitHub OIDC
+        run: cosign sign-blob --yes --bundle "${RUNNER_TEMP}/release-manifest.sigstore.json" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Verify development manifest signer identity
+        run: |
+          expected_identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/heads/main"
+          cosign verify-blob --bundle "${RUNNER_TEMP}/release-manifest.sigstore.json" --certificate-identity "$expected_identity" --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Attach signed release metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          manifest="${RUNNER_TEMP}/release-manifest.json"
+          bundle="${RUNNER_TEMP}/release-manifest.sigstore.json"
+          (cd "$RUNNER_TEMP" && sha256sum release-manifest.json release-manifest.sigstore.json >> "$GITHUB_WORKSPACE/dist/checksums.txt")
+          gh release upload "${{ steps.version.outputs.tag }}" "$manifest" "$bundle" dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Summarize published development release
+        run: |
+          {
+            echo "### Development prerelease published"
+            echo
+            echo "- Version: ${{ steps.version.outputs.version }}"
+            echo "- Tag: ${{ steps.version.outputs.tag }}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Channel: prerelease (never marked latest)"
+          } >> "$GITHUB_STEP_SUMMARY"
