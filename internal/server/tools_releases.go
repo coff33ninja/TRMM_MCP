@@ -80,6 +80,27 @@ func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ pr
 	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "update_installation": "not supported; the companion updater can verify and stage portable binaries after explicit approval, but does not install or replace the running server", "updater_helper": updaterHelperInfo()}
 	return s.jsonResponse(info)
 }
+func selectLatestRelease(rs []releases.Release, channel string) *releases.Release {
+	var latest *releases.Release
+	for i := range rs {
+		if rs[i].Draft || rs[i].Prerelease != (channel == "prerelease") {
+			continue
+		}
+		if _, err := releases.CompareVersions(rs[i].TagName, rs[i].TagName); err != nil {
+			continue
+		}
+		if latest == nil {
+			latest = &rs[i]
+			continue
+		}
+		comparison, err := releases.CompareVersions(rs[i].TagName, latest.TagName)
+		if err == nil && comparison > 0 {
+			latest = &rs[i]
+		}
+	}
+	return latest
+}
+
 func (s *Server) toolReleaseLatest(ctx context.Context, _ *mcp.CallToolRequest, in releaseLatestInput) (*mcp.CallToolResult, any, error) {
 	if err := s.requireReleaseClient(); err != nil {
 		return nil, nil, err
@@ -95,12 +116,11 @@ func (s *Server) toolReleaseLatest(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, r := range rs {
-		if (channel == "prerelease") == r.Prerelease {
-			return s.releaseDetail(ctx, r)
-		}
+	latest := selectLatestRelease(rs, channel)
+	if latest == nil {
+		return nil, nil, fmt.Errorf("no published %s release was found", channel)
 	}
-	return nil, nil, fmt.Errorf("no published %s release was found", channel)
+	return s.releaseDetail(ctx, *latest)
 }
 func (s *Server) toolReleaseHistory(ctx context.Context, _ *mcp.CallToolRequest, in releaseHistoryInput) (*mcp.CallToolResult, any, error) {
 	if err := s.requireReleaseClient(); err != nil {
@@ -169,13 +189,7 @@ func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err != nil {
 		return nil, nil, err
 	}
-	var latest *releases.Release
-	for i := range rs {
-		if (channel == "prerelease") == rs[i].Prerelease {
-			latest = &rs[i]
-			break
-		}
-	}
+	latest := selectLatestRelease(rs, channel)
 	if latest == nil {
 		return nil, nil, fmt.Errorf("no published %s release was found", channel)
 	}
