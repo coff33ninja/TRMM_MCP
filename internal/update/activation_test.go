@@ -222,3 +222,33 @@ func TestActivatePortableRejectsDowngrade(t *testing.T) {
 		t.Fatalf("installed executable changed on rejected downgrade: %q, %v", got, readErr)
 	}
 }
+
+func TestValidateActivationRejectsMSIManagedInstallation(t *testing.T) {
+	dir := t.TempDir()
+	_, current := writeActivationFixture(t, dir)
+	_, err := validateActivationForPlatform(ActivationRequest{
+		InstallPath:         current,
+		StageDir:            filepath.Join(dir, "stage"),
+		Approved:            true,
+		Verifier:            verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"},
+		ManagedInstallCheck: func(string) (bool, error) { return true, nil },
+	}, "windows", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "MSI-managed") {
+		t.Fatalf("expected MSI-managed installation rejection, got %v", err)
+	}
+}
+
+func TestValidateActivationFailsClosedWhenInstallOwnershipCannotBeChecked(t *testing.T) {
+	dir := t.TempDir()
+	_, current := writeActivationFixture(t, dir)
+	_, err := validateActivationForPlatform(ActivationRequest{
+		InstallPath:         current,
+		StageDir:            filepath.Join(dir, "stage"),
+		Approved:            true,
+		Verifier:            verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"},
+		ManagedInstallCheck: func(string) (bool, error) { return false, os.ErrPermission },
+	}, "windows", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "cannot establish") {
+		t.Fatalf("expected ownership-check failure to reject activation, got %v", err)
+	}
+}

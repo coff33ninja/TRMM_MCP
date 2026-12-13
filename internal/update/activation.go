@@ -18,12 +18,13 @@ import (
 // ActivationRequest describes an explicitly approved portable-binary activation
 // preflight. It does not modify the installation.
 type ActivationRequest struct {
-	InstallPath string
-	StageDir    string
-	Approved    bool
-	Context     context.Context
-	Verifier    ManifestVerifier
-	RunVersion  func(context.Context, string) ([]byte, error)
+	InstallPath         string
+	StageDir            string
+	Approved            bool
+	Context             context.Context
+	Verifier            ManifestVerifier
+	RunVersion          func(context.Context, string) ([]byte, error)
+	ManagedInstallCheck func(string) (bool, error)
 }
 
 // ActivationPreflight is the validated, immutable input to a later activation
@@ -62,6 +63,17 @@ func validateActivationForPlatform(req ActivationRequest, goos, goarch string) (
 		if managedDir != "" && pathWithin(install, filepath.Clean(managedDir)) {
 			return ActivationPreflight{}, fmt.Errorf("refusing to modify a Program Files installation; use the MSI upgrade path")
 		}
+	}
+	managedCheck := req.ManagedInstallCheck
+	if managedCheck == nil {
+		managedCheck = isMSIManagedInstall
+	}
+	managed, err := managedCheck(install)
+	if err != nil {
+		return ActivationPreflight{}, fmt.Errorf("cannot establish whether installation is MSI-managed: %w", err)
+	}
+	if managed {
+		return ActivationPreflight{}, fmt.Errorf("refusing to modify an MSI-managed installation; use the MSI upgrade path")
 	}
 	if strings.EqualFold(install, stage) || pathWithin(install, stage) || pathWithin(stage, install) {
 		return ActivationPreflight{}, fmt.Errorf("install path and staging directory must be separate")

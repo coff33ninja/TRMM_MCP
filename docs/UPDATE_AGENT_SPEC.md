@@ -123,12 +123,16 @@ new executable after replacement. If post-replacement verification fails, it
 attempts to restore the previous executable and reports any rollback failure.
 
 This first activation implementation is deliberately limited to Windows
-portable EXE installations. It does not restart services or terminate running
-processes. Stop the MCP process/service before activation. If Windows refuses
-to move the executable because it is still in use, activation fails without
-forcing termination. Do not target an MSI-managed installation; MSI updates
-must use the MSI major-upgrade path. Linux/macOS and package-managed updates
-remain outside this activation path.
+portable EXE installations. It rejects the standard Program Files locations
+and checks both per-user and machine uninstall registry hives for the
+`trmm-mcp` MSI product. If the registry cannot be inspected, activation
+fails closed. MSI updates must use the MSI major-upgrade path.
+
+Activation does not restart services or terminate running processes. Stop the
+MCP process/service before activation. If Windows refuses to move the
+executable because it is still in use, activation fails without forcing
+termination. Linux/macOS and package-managed updates remain outside this
+activation path.
 
 The current direct-binary format is preferred because it avoids archive
 extraction and reduces the update attack surface.
