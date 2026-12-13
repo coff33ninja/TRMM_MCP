@@ -1,0 +1,218 @@
+# Update Agent and Artifact Verification Specification
+
+Status: design baseline. The current product exposes read-only update checks.
+It does not download, install, replace or roll back binaries.
+
+## 1. Goals
+
+Allow an AI agent to explain whether a newer release exists, which fixes it
+contains, which artifact matches the host, and what an update would change.
+When a human explicitly approves installation, a separate updater can verify,
+stage and apply the update safely.
+
+The MCP server must never silently update itself merely because an agent called
+an update-check tool or because a newer version exists.
+
+## 2. Trust model
+
+The release manifest is the source of truth for release identity and artifact
+metadata. A checksum alone detects accidental corruption but does not prove
+who published the checksum. The manifest must therefore be signed.
+
+Preferred release-signing model:
+
+- Use Sigstore Cosign keyless blob signing from the GitHub Actions release
+  workflow, authenticated through GitHub OIDC.
+- Sign the final `release-manifest.json` and publish its Sigstore bundle as
+  `release-manifest.sigstore.json`.
+- Verify the bundle against the exact expected workflow identity for the
+  repository and tagged release, with OIDC issuer
+  `https://token.actions.githubusercontent.com`.
+- Do not accept a signature merely because it chains to a public CA. The
+  repository, workflow path and tag identity must match the pinned policy.
+- After signature verification, validate the manifest schema, tag, commit,
+  channel, platform, architecture, artifact size and SHA-256 values.
+- Downloaded artifacts must match the manifest hash before they can be staged.
+
+A release manifest signature authenticates the release metadata and its
+artifact hashes. It does not replace platform-native code signing.
+
+### Windows signing status
+
+MSI and EXE artifacts are currently unsigned. Sigstore release signing can
+prove that a release came from the expected GitHub workflow, but it does not
+create a Windows Authenticode publisher identity or SmartScreen reputation.
+Treat the current MSI packages as unsigned developer distribution until an
+Authenticode certificate, signing step and local verification test are added.
+Never describe an unsigned MSI as signed or from a verified publisher.
+
+### Signing order
+
+1. Build all direct binaries and native packages from the tagged commit.
+2. Generate SHA-256 checksums.
+3. Build and validate the release manifest from the exact release assets.
+4. Sign the final manifest and upload its Sigstore bundle.
+5. Verify the signature in the release workflow before declaring publication
+   successful.
+6. Publish release metadata and record the signing identity.
+
+The manifest must be finalized before it is signed. Do not mutate it after
+signing. If an asset changes, regenerate and re-sign the manifest.
+
+## 3. Update lifecycle
+
+### Read-only discovery
+
+The existing `update_check` operation remains read-only. It may report:
+
+- installed version and build identity;
+- latest version on the selected channel;
+- whether an update is available;
+- release date, notes and changelog summary;
+- matching OS, architecture and package format;
+- whether the manifest signature and artifact metadata are valid.
+
+It must not download or write files.
+
+### Explicit update plan
+
+A future `update_plan` operation should produce a deterministic JSON plan
+containing the source release, current and target versions, channel, selected
+artifact, expected size/hash, required disk space, destination, backup
+strategy, restart impact and rollback path.
+
+The plan is informational. It does not acquire elevated privileges or mutate
+the host.
+
+### Download and stage
+
+A future `update_stage` operation may run only after explicit user approval.
+It must:
+
+1. fetch the manifest and signature bundle over HTTPS from the configured
+   upstream repository;
+2. verify the Sigstore identity and signature before trusting manifest fields;
+3. reject an unexpected repository, tag, channel, OS, architecture or format;
+4. download to a private staging directory with restrictive permissions;
+5. enforce maximum artifact size and reject path traversal or archive
+   extraction unless a future package format specifically requires it;
+6. verify exact byte count and SHA-256;
+7. verify the staged binary's embedded version, commit and build metadata;
+8. report the staged artifact and wait for a separate apply approval.
+
+The current direct-binary format is preferred because it avoids archive
+extraction and reduces the update attack surface.
+
+### Apply and rollback
+
+A future `update_apply` operation must be a separate, explicitly approved
+action. It must:
+
+- refuse downgrades unless the user explicitly requests a rollback;
+- preserve the existing executable and its permissions before replacement;
+- never overwrite user configuration, API keys, AI-client configuration,
+  release history or unrelated files;
+- use an OS-specific atomic replacement strategy;
+- handle running-process locks safely;
+- verify the new binary after replacement;
+- run a bounded health check before declaring success;
+- restore the previous binary if replacement or health verification fails;
+- retain a concise transaction record with old/new versions and hashes.
+
+On Windows, a small helper process may wait for the parent process to exit,
+replace the executable, and restart it. Do not use a shell command assembled
+from user-controlled strings. MSI updates must use the MSI major-upgrade path,
+not overwrite files manually.
+
+On Linux and macOS, use same-filesystem staging and atomic rename where
+supported. Preserve owner, mode and relevant extended attributes. Native
+package managers remain the preferred update mechanism for DEB/RPM/PKG/Flatpak
+installations; do not bypass their package databases.
+
+## 4. Channel and version policy
+
+- Stable is the default channel.
+- Prerelease updates require an explicit preview-channel choice.
+- Use SemVer precedence, not lexical string comparison.
+- Reject a release whose tag, manifest version, embedded version or commit
+  identity disagree.
+- Reject a lower version during normal update flow.
+- Rollback is a separate action that selects a previously verified release.
+- Do not automatically jump channels (stable to prerelease or the reverse).
+- A release that has been withdrawn or marked unsafe must not be offered as a
+  normal update.
+
+## 5. Agent-facing MCP boundary
+
+Keep the tools separated by capability:
+
+| Tool | Reads | Writes | Approval |
+|---|---|---|---|
+| `update_check` | release metadata | none | none |
+| `update_plan` | manifest, local version | none | none |
+| `update_stage` | verified artifact | staging files only | explicit |
+| `update_apply` | staged artifact and current binary | executable/package state | explicit |
+| `update_rollback` | transaction record and backup | executable/package state | explicit |
+
+The default server tool set must expose read-only checks. Mutating update tools
+must be opt-in, permission-gated and unavailable when write operations are
+disabled. Agents should receive structured status and remediation instructions,
+not raw credentials or unrestricted shell access.
+
+A human-readable confirmation must identify the exact version, channel,
+artifact, hash, expected restart and rollback behavior. Non-interactive
+automation must require an explicit policy flag and a narrowly scoped policy
+that the user configured locally.
+
+## 6. Failure handling
+
+Treat each of these as a hard stop:
+
+- invalid or missing signature bundle;
+- signer identity or OIDC issuer mismatch;
+- manifest schema, tag, commit or channel mismatch;
+- artifact checksum or size mismatch;
+- unsupported platform/architecture;
+- unexpected downgrade;
+- insufficient disk space;
+- destination outside the managed installation directory;
+- changed executable or config since the plan was generated;
+- inability to create or verify a rollback copy.
+
+A failed update must leave the current installation usable. If rollback itself
+fails, preserve all transaction evidence and report the exact recovery action.
+Never retry a partially applied replacement without first reconciling state.
+
+## 7. Test requirements
+
+- Tampered manifest, signature bundle and artifact are rejected.
+- Wrong repository, workflow identity, tag and OIDC issuer are rejected.
+- Manifest/tag/commit/version/channel mismatches are rejected.
+- Unsupported architecture and package format are rejected.
+- Downgrades are refused unless rollback was explicitly selected.
+- Interrupted downloads and disk-full conditions leave no install changes.
+- Windows running-process lock and helper restart are tested.
+- Linux/macOS atomic replacement and permission preservation are tested.
+- Failed health checks restore the prior binary.
+- Configuration files and secrets remain byte-for-byte unchanged.
+- MSI major upgrades and uninstalls are tested separately from portable binary
+  replacement.
+- Every mutation test runs in a disposable directory, VM or test account.
+
+## 8. Implementation phases
+
+1. Sign release manifests with Sigstore from GitHub Actions.
+2. Verify signature bundles in CI and in a small Go verification package.
+3. Add signed-manifest status to read-only release intelligence.
+4. Implement update planning and artifact selection.
+5. Implement verified staging, with no installation.
+6. Implement OS-specific apply/rollback behind explicit permission gates.
+7. Add Windows Authenticode signing when a certificate is available.
+8. Add package-manager-specific updates without bypassing package managers.
+
+## 9. Official references
+
+- [Sigstore Cosign quickstart](https://docs.sigstore.dev/quickstart/quickstart-cosign/)
+- [Sigstore keyless blob signing](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/)
+- [Sigstore signature verification](https://docs.sigstore.dev/cosign/verifying/verify/)
+- [Cosign verify-blob reference](https://github.com/sigstore/cosign/blob/main/doc/cosign_verify-blob.md)

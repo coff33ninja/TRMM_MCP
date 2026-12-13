@@ -37,8 +37,25 @@ jobs:
       - name: Run race-enabled tests
         run: go test -race -count=1 ./...
 
+      - name: Run AI-client installer tests
+        working-directory: client-installer
+        run: go test -race -count=1 ./...
+
       - name: Run go vet
         run: go vet ./...
+
+      - name: Vet AI-client installer
+        working-directory: client-installer
+        run: go vet ./...
+
+      - name: Build AI-client installer
+        working-directory: client-installer
+        run: go build -trimpath ./cmd/trmm-mcp-setup
+
+      - name: Validate installer schemas
+        run: |
+          python -m json.tool client-installer/docs/detection.schema.json > /dev/null
+          python -m json.tool client-installer/docs/plan.schema.json > /dev/null
 
       - name: Build native validation binary
         run: go build -trimpath -o /tmp/trmm-mcp ./cmd/trmm-mcp
@@ -49,6 +66,7 @@ jobs:
       - name: Scan dependencies and reachable code
         run: |
           "$(go env GOPATH)/bin/govulncheck" ./...
+          (cd client-installer && "$(go env GOPATH)/bin/govulncheck" ./...)
 
   platform-smoke:
     name: Native tests and build (${{ matrix.os }})
@@ -78,12 +96,21 @@ jobs:
       - name: Build server
         run: go build -trimpath ./cmd/trmm-mcp
 
+      - name: Run AI-client installer tests
+        working-directory: client-installer
+        run: go test -count=1 ./...
+
+      - name: Build AI-client installer
+        working-directory: client-installer
+        run: go build -trimpath ./cmd/trmm-mcp-setup
+
   release:
     name: Package and publish release
     needs: [validate, platform-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - name: Check out full Git history
         uses: actions/checkout@v7
@@ -109,3 +136,48 @@ jobs:
           args: release --clean --release-notes="${{ runner.temp }}/release-notes.md"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Windows MSI packages (stable releases only)
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          msi_x64="${RUNNER_TEMP}/trmm-mcp_${version}_windows_amd64.msi"
+          msi_arm64="${RUNNER_TEMP}/trmm-mcp_${version}_windows_arm64.msi"
+          PACKAGE_VERSION="$version" \
+            BINARY_PATH="dist/trmm-mcp_windows_amd64_v1/trmm-mcp.exe" \
+            bash scripts/package-msi.sh "$msi_x64" amd64
+          PACKAGE_VERSION="$version" \
+            BINARY_PATH="dist/trmm-mcp_windows_arm64_v8.0/trmm-mcp.exe" \
+            bash scripts/package-msi.sh "$msi_arm64" arm64
+          printf '%s  %s\n' "$(sha256sum "$msi_x64" | cut -d' ' -f1)" "$(basename "$msi_x64")" >> dist/checksums.txt
+          printf '%s  %s\n' "$(sha256sum "$msi_arm64" | cut -d' ' -f1)" "$(basename "$msi_arm64")" >> dist/checksums.txt
+          gh release upload "${GITHUB_REF_NAME}" "$msi_x64" "$msi_arm64" dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Generate machine-readable release manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/generate-release-manifest.sh "${GITHUB_REF_NAME}" "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Sign release manifest with GitHub OIDC
+        run: cosign sign-blob --yes --bundle "${RUNNER_TEMP}/release-manifest.sigstore.json" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Verify release manifest signer identity
+        run: |
+          expected_identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+          cosign verify-blob --bundle "${RUNNER_TEMP}/release-manifest.sigstore.json" --certificate-identity "$expected_identity" --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "${RUNNER_TEMP}/release-manifest.json"
+
+      - name: Attach signed release metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          manifest="${RUNNER_TEMP}/release-manifest.json"
+          bundle="${RUNNER_TEMP}/release-manifest.sigstore.json"
+          (cd "$RUNNER_TEMP" && sha256sum release-manifest.json release-manifest.sigstore.json >> "$GITHUB_WORKSPACE/dist/checksums.txt")
+          gh release upload "${GITHUB_REF_NAME}" "$manifest" "$bundle" dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber

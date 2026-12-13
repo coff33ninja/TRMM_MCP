@@ -25,18 +25,34 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: default
+  # Publish the executable directly. Native packages are built separately
+  # below; no ZIP/TAR archive is required to run the core MCP server.
+  - id: binary
     formats:
-      - tar.gz
-    format_overrides:
-      - goos: windows
-        formats:
-          - zip
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files:
-      - README.md
-      - CHANGELOG.md
-      - config.example.toml
+      - binary
+    name_template: "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+nfpms:
+  - id: linux
+    package_name: trmm-mcp
+    ids:
+      - trmm-mcp
+    formats:
+      - deb
+      - rpm
+    vendor: Agent Systems Bridge
+    homepage: https://github.com/coff33ninja/TRMM_MCP
+    maintainer: Agent Systems Bridge Maintainers
+    description: Independent, permission-conscious MCP bridge for AI agents.
+    bindir: /usr/bin
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    contents:
+      - src: README.md
+        dst: /usr/share/doc/trmm-mcp/README.md
+      - src: CHANGELOG.md
+        dst: /usr/share/doc/trmm-mcp/CHANGELOG.md
+      - src: config.example.toml
+        dst: /usr/share/doc/trmm-mcp/config.example.toml
 
 checksum:
   name_template: checksums.txt

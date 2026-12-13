@@ -6,58 +6,67 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/coff33ninja/trmm-mcp/internal/config"
+	"github.com/coff33ninja/trmm-mcp/internal/releases"
 	"github.com/coff33ninja/trmm-mcp/internal/trmm"
 	"github.com/coff33ninja/trmm-mcp/internal/version"
 )
 
-const instructions = `You are connected to a Tactical RMM instance through trmm-mcp.
+const instructions = `You are connected to the independent Agent Systems Bridge MCP server (currently distributed as trmm-mcp). It is not affiliated with Tactical RMM.
 
-Agent references: tools accept either the 43-character agent_id or the hostname.
-If a hostname exists in more than one client/site the call fails and lists the
-candidates; retry with the agent_id.
+Start with project_info to identify the product and current build. Use release_latest, release_history, release_notes and update_check to inspect upstream release information. These tools are read-only: they never install updates.`
 
-Start with trmm_server_info or trmm_list_agents. trmm_server_info also reports
-the running trmm-mcp build version, commit, build time and dirty-tree state.
-Prefer the specific read tools over trmm_api_get, which is an escape hatch for
-endpoints that are not curated.
+const tacticalInstructions = `The Tactical RMM API is an optional integration adapter. Agent references: tools accept either the 43-character agent_id or hostname. If a hostname exists in more than one client/site, retry with the agent_id.
 
-Write tools act on real machines: trmm_run_command and trmm_run_script execute
-code, trmm_reboot_agent and trmm_install_updates can disconnect users, and
-trmm_service_action can stop production services. Confirm the target and the
-action with the user before running anything destructive or anything across
-multiple agents. Every write is recorded in Tactical's audit log under the user
-that owns the API key.`
+Use trmm_server_info or trmm_list_agents to inspect the connected Tactical RMM instance. Prefer specific read tools over trmm_api_get.
+
+Write tools act on real machines: commands and scripts execute code, reboots can disconnect users, and service actions can stop production services. Confirm target and action before destructive or multi-agent operations. Every write is recorded in Tactical's audit log under the API-key owner.`
 
 // Server holds the shared dependencies for the tool handlers.
 type Server struct {
-	cfg config.Config
-	api *trmm.Client
-	log *slog.Logger
+	cfg           config.Config
+	api           *trmm.Client
+	log           *slog.Logger
+	releaseClient *releases.Client
 }
 
 // New builds the MCP server and registers every enabled tool.
 func New(cfg config.Config, api *trmm.Client, log *slog.Logger) *mcp.Server {
-	s := &Server{cfg: cfg, api: api, log: log}
+	releaseClient := releases.NewClient(releases.DefaultRepository, os.Getenv("TRMM_RELEASE_GITHUB_TOKEN"))
+	return NewWithReleaseClient(cfg, api, log, releaseClient)
+}
+
+// NewWithReleaseClient constructs the MCP server with an injectable release
+// client. The injection point keeps release lookups deterministic in tests.
+func NewWithReleaseClient(cfg config.Config, api *trmm.Client, log *slog.Logger, releaseClient *releases.Client) *mcp.Server {
+	s := &Server{cfg: cfg, api: api, log: log, releaseClient: releaseClient}
+	serverInstructions := instructions
+	if api != nil {
+		serverInstructions += "\n\n" + tacticalInstructions
+	}
 	srv := mcp.NewServer(
 		&mcp.Implementation{
 			Name:        "trmm-mcp",
-			Title:       "Tactical RMM",
-			Description: "Remote monitoring and management for Tactical RMM",
+			Title:       "Agent Systems Bridge",
+			Description: "Independent agent-oriented systems bridge with modular API integrations",
 			Version:     version.Version,
 		},
-		&mcp.ServerOptions{Instructions: instructions, Logger: log},
+		&mcp.ServerOptions{Instructions: serverInstructions, Logger: log},
 	)
 
-	s.registerInfoTools(srv)
-	s.registerFleetTools(srv)
-	s.registerAgentTools(srv)
-	if cfg.Tactical.AllowWrite {
-		s.registerActionTools(srv)
+	s.registerReleaseTools(srv)
+	if api != nil {
+		s.registerInfoTools(srv)
+		s.registerFleetTools(srv)
+		s.registerAgentTools(srv)
+		if cfg.Tactical.AllowWrite {
+			s.registerActionTools(srv)
+		}
 	}
 	return srv
 }

@@ -33,6 +33,15 @@ jobs:
             exit 1
           fi
 
+      - name: Validate release manifest tooling
+        run: |
+          python -m json.tool docs/release-manifest.schema.json > /dev/null
+          bash -n scripts/generate-release-manifest.sh
+          bash -n scripts/package-msi.sh
+
+      - name: Build release manifest generator
+        run: go build -trimpath -o /tmp/release-manifest ./cmd/release-manifest
+
       - name: Run tests with race detector
         run: go test -race -count=1 ./...
 
@@ -42,12 +51,40 @@ jobs:
       - name: Build server
         run: go build -trimpath -o /tmp/trmm-mcp ./cmd/trmm-mcp
 
+      - name: Smoke-test Windows MSI packaging
+        shell: bash
+        run: |
+          GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-amd64.exe" ./cmd/trmm-mcp
+          GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-arm64.exe" ./cmd/trmm-mcp
+          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-amd64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-amd64.msi" amd64
+          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-arm64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-arm64.msi" arm64
+          test -s "$RUNNER_TEMP/trmm-mcp-amd64.msi"
+          test -s "$RUNNER_TEMP/trmm-mcp-arm64.msi"
+
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
       - name: Scan dependencies and reachable code
         run: |
           "$(go env GOPATH)/bin/govulncheck" ./...
+          (cd client-installer && "$(go env GOPATH)/bin/govulncheck" ./...)
+
+      - name: Test separate AI-client installer module
+        working-directory: client-installer
+        run: go test -race -count=1 ./...
+
+      - name: Vet separate AI-client installer module
+        working-directory: client-installer
+        run: go vet ./...
+
+      - name: Build separate AI-client installer module
+        working-directory: client-installer
+        run: go build -trimpath -o /tmp/trmm-mcp-setup ./cmd/trmm-mcp-setup
+
+      - name: Validate installer schemas
+        run: |
+          python -m json.tool client-installer/docs/detection.schema.json > /dev/null
+          python -m json.tool client-installer/docs/plan.schema.json > /dev/null
 
   platform-smoke:
     name: Native tests and build (${{ matrix.os }})
@@ -74,3 +111,11 @@ jobs:
 
       - name: Build server
         run: go build -trimpath ./cmd/trmm-mcp
+
+      - name: Run AI-client installer tests
+        working-directory: client-installer
+        run: go test -count=1 ./...
+
+      - name: Build AI-client installer
+        working-directory: client-installer
+        run: go build -trimpath ./cmd/trmm-mcp-setup

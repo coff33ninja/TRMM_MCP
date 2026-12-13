@@ -1,0 +1,252 @@
+# AI Client Installer Specification
+
+Status: design baseline. No client configuration is modified by the core MCP server.
+
+## 1. Purpose
+
+Provide a separate, small Go installer module that detects supported AI clients
+and registers the independent `trmm-mcp` executable with them. The installer
+must make setup repeatable for people and predictable for automation agents.
+
+This is not a promise to support every AI application. Clients are supported
+through explicit, versioned adapters based on documented configuration
+interfaces. Unknown clients and unknown configuration formats are reported,
+not guessed.
+
+## 2. Component boundary
+
+Proposed repository layout:
+
+```text
+/
+  go.mod                 # core MCP server
+  cmd/trmm-mcp/
+  internal/
+  client-installer/      # separate Go module
+    go.mod
+    cmd/trmm-mcp-setup/
+    internal/clients/
+    internal/configedit/
+    internal/plan/
+    docs/
+```
+
+The installer is a separate executable and module. It may be shipped alongside
+the core binary in MSI/DEB/RPM packages later, but it must remain independently
+buildable and testable. The core server never edits AI-client configuration.
+
+Working CLI name: `trmm-mcp-setup`. This is provisional until product naming
+is settled.
+
+## 3. Required operating model
+
+1. **Discover first:** inspect known install locations, executable paths,
+   documented config locations and client version information. Do not scan
+   entire disks or launch applications merely to detect them.
+2. **Dry-run by default:** `detect`, `plan` and `doctor` are read-only.
+   The installer prints the exact target file/command, intended entry, current
+   state, conflicts and backup path before any write.
+3. **Explicit apply:** configuration changes require an explicit `apply`
+   command or an equivalent confirmation flag. A coding agent must show the
+   plan and ask the human before applying it.
+4. **User scope by default:** prefer per-user configuration. Project/workspace
+   scope requires an explicit path and confirmation.
+
+5. **Idempotent:** running apply twice must not create duplicate servers or
+   rewrite unchanged files.
+6. **Reversible:** back up the original file with restrictive permissions,
+   write to a temporary sibling, validate the result, then atomically replace.
+   Keep a transaction record so `undo` can restore the exact previous bytes.
+7. **Preserve user data:** modify only the named MCP server entry. Preserve
+   unrelated entries, comments, formatting, file permissions and encoding.
+8. **No secrets:** never copy API keys, tokens or passwords into client
+   configuration. Use environment-variable references only where a client
+   explicitly supports them. The Tactical API key remains in the protected
+   core config file, not in the agent's MCP registration.
+9. **No silent elevation:** never request administrator/root privileges for a
+   per-user registration. If permissions prevent a write, explain the issue.
+10. **Report partial failure:** one client failing must not prevent successful
+    work with other clients. Return per-client status and a safe recovery step.
+
+The current preview performs read-only conflict inspection for the three JSON
+file adapters (Claude Desktop, Cursor and Windsurf). It detects malformed JSON,
+duplicate object keys, invalid `mcpServers` values, identical existing
+registrations and conflicting server-name ownership. It never edits files.
+CLI-managed clients still report conflict inspection as unsupported until
+client-specific list/read commands are validated.
+
+## 4. CLI contract
+
+Initial command shape:
+
+- `trmm-mcp-setup detect [--json]`: list detected clients, versions,
+  configuration locations and support level. Read-only.
+- `trmm-mcp-setup plan [--client ID|all] [--scope user|project] [--config PATH]`:
+  print a deterministic plan. Read-only.
+- `trmm-mcp-setup apply [--plan FILE]`: apply a reviewed plan. Require an
+  explicit non-interactive confirmation flag when no terminal is attached.
+- `trmm-mcp-setup status [--json]`: compare managed registrations with the
+  actual client configuration and executable path.
+- `trmm-mcp-setup undo [--client ID] [--transaction ID]`: restore a backup
+  or remove only the exact registration created by this installer.
+- `trmm-mcp-setup doctor [--json]`: validate executable paths, client config
+  syntax, permissions, duplicate names and MCP command reachability.
+
+All commands support human-readable output and a stable JSON mode. JSON output
+must include a schema version, stable client IDs, explicit status values,
+warnings, and machine-readable remediation steps. Do not put secrets in plans,
+logs or JSON output.
+
+## 5. Registration contract
+
+For local stdio registration, the installer should write an absolute executable
+path and explicit arguments. The default standalone registration is:
+
+- command: absolute path to `trmm-mcp`
+- args: `["-standalone"]`
+- environment: omitted unless explicitly configured
+
+The Tactical-integrated registration is a separate user choice. It uses
+`-config <absolute-path>`; the API key stays in the protected config file.
+The installer must not create or populate that file automatically unless a
+separate, explicit configuration workflow is designed and approved.
+
+The server name defaults to `trmm-mcp`. If that name already belongs to a
+different command, do not overwrite it. Offer a conflict report and require
+the user to choose a distinct name or explicitly replace the existing entry.
+
+## 6. Client adapter interface
+
+Each adapter must implement the same conceptual operations:
+
+- `Detect()`: installed state, version, executable, known config locations.
+- `Read()`: parse current registration and retain original bytes.
+- `Plan()`: produce add/update/no-op/conflict without changing the host.
+- `Validate()`: check schema, command, arguments and path semantics.
+- `Apply()`: write only after approval, with backup and atomic replacement.
+- `Undo()`: restore only changes owned by the installer.
+- `Doctor()`: test file access and client-specific configuration validity.
+
+Adapters must declare supported client versions and the source of their
+configuration contract. Unsupported or unknown versions default to detection
+only until compatibility is proven.
+
+Use client CLIs where they provide a documented, stable, idempotent management
+interface. Use file adapters only where no suitable CLI exists. Do not mix both
+methods for one client without a documented reason.
+
+## 7. Initial client support matrix
+
+The first implementation should target a small, useful set. The support level
+is per adapter, not a blanket claim that every version of a client works.
+
+| Client | Initial strategy | Scope | Notes |
+|---|---|---|---|
+| Claude Code | Official CLI adapter | User | Prefer `claude mcp add/list/remove`; validate installed CLI syntax and version. |
+| Codex CLI | Official CLI adapter, TOML fallback | User | `~/.codex/config.toml`; preserve unrelated TOML settings. |
+| OpenCode | Official CLI adapter, JSONC fallback | Global/user | Current config uses `mcp.servers`; user config is `~/.config/opencode/opencode.json(c)` (Windows: `%USERPROFILE%\.config\opencode`). Do not write the legacy top-level server map. |
+| VS Code + Copilot | Official `code --add-mcp` or profile flow | User | Editor-managed profile config is distinct from Copilot CLI portable config. |
+| Claude Desktop | JSON file adapter | User | Windows `%APPDATA%/Claude/claude_desktop_config.json`; platform paths from official docs. |
+| Cursor | JSON file adapter | Global/user | Global `~/.cursor/mcp.json`; workspace config is opt-in only. |
+| Windsurf | JSON file adapter | User | `~/.codeium/windsurf/mcp_config.json`. |
+
+The first plan preview emits these client-native argument forms for the CLI
+adapters: Claude Code uses `claude mcp add --transport stdio --scope user`,
+Codex CLI uses `codex mcp add`, OpenCode uses `opencode mcp add --global`, and
+VS Code uses `code --add-mcp` with its documented JSON payload. These forms
+were checked against the installed Claude Code, Codex and OpenCode CLI help
+on the development machine and the current VS Code documentation. The preview
+is not an apply operation and does not inspect existing registrations.
+
+On Windows, some clients expose `.cmd` launch shims. A future apply runner must
+handle these with a dedicated, tested Windows command-line encoder. Never
+concatenate untrusted paths or arguments into a shell command string.
+
+### Later adapters, detection-only until tested
+
+- GitHub Copilot CLI: `~/.copilot/mcp-config.json` or
+  `COPILOT_HOME/mcp-config.json`.
+- Gemini CLI: `~/.gemini/settings.json`.
+- Cline and Roo Code: extension-managed settings and version-specific paths.
+- Continue: YAML files under `.continue/mcpServers/`.
+- Goose: YAML extension configuration.
+- Zed: `context_servers` in Zed settings.
+- Visual Studio and other IDEs: add only after their supported configuration
+  contract and test environment are documented.
+
+ChatGPT's custom MCP integration is configured through its application/plugin
+UI and expects a reachable remote MCP endpoint. It is not a local stdio
+configuration target. The installer should provide a manual remote-connection
+guide if a user has a suitable HTTPS endpoint; it must not claim it can
+register a local executable in ChatGPT automatically.
+
+## 8. Configuration editing and safety
+
+- JSON: use a parser and preserve unrelated values.
+- JSONC/JSON5: use a comment-preserving parser. Never silently strip comments.
+- TOML: use a parser that preserves unknown keys and supports safe round-trip.
+- YAML: preserve comments and unknown keys, or use a client CLI instead.
+- If the parser cannot preserve the original document safely, refuse to write
+  and emit the exact manual snippet instead.
+- Reject duplicate JSON keys, malformed documents, symlink surprises and
+  paths outside the selected scope.
+- Resolve environment variables only for detection. Do not expand secrets into
+  config files.
+- Use restrictive permissions for backup/state files (user-only where the OS
+  supports it). Do not follow symlinks when replacing configuration files.
+- Never delete a config file. Uninstall removes only the exact managed server
+  entry, leaving the user's file and all other entries intact.
+
+## 9. Transaction and ownership record
+
+Store installer state under the user's application-data directory, separate
+from AI-client config. Each transaction records:
+
+- schema version and transaction ID;
+- client ID, detected version, scope and config path;
+- server name and exact command/argument values written;
+- pre-change and post-change file hashes;
+- backup location and timestamp;
+- installer version and outcome.
+
+Do not store credential values. If the live config no longer matches the
+post-change hash, do not blindly restore an old backup over newer user edits.
+Instead perform a three-way comparison and require human resolution.
+
+## 10. Testing requirements
+
+- Unit tests for each adapter's detection, version gates, config parsing,
+  duplicate detection, plan generation, idempotence and undo.
+- Golden-file tests proving comments, formatting and unrelated keys survive.
+- Property/fuzz tests for malformed JSON/JSONC/TOML/YAML and path inputs.
+- Integration tests in disposable OS user profiles or VMs for install, update,
+  conflict, partial failure and undo.
+- Tests with spaces, Unicode, redirected profile folders and non-default
+  config paths.
+- Tests where the client is installed but not running, running, portable, or
+  installed for another user.
+- A compatibility test must use the actual client CLI/config schema for each
+  supported version. A successful JSON parse alone is not proof the client
+  accepts the registration.
+- No tests may edit the maintainer's real AI-client configuration.
+
+## 11. Delivery phases
+
+1. Specification and support matrix (this document).
+2. Separate Go module, JSON output schema and fake-client fixtures.
+3. Read-only detection for the first seven clients.
+4. Deterministic dry-run plans and conflict reporting.
+5. One adapter at a time: CLI-managed clients first, then file-managed clients.
+6. Apply/undo transactions and disposable-profile integration tests.
+7. Package the installer separately and expose a clear optional install action
+   from the main product installer.
+8. Add new clients only through documented adapters and compatibility tests.
+
+## 12. Official references
+
+- [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+- [VS Code: Add and use MCP servers](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
+- [OpenCode MCP servers](https://opencode.ai/docs/mcp-servers)
+- [OpenCode configuration locations](https://opencode.ai/docs/config)
+- [OpenAI Codex / Docs MCP setup](https://developers.openai.com/learn/docs-mcp)
+- [OpenAI: Add a custom MCP server to ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server)

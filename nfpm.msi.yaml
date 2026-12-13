@@ -1,0 +1,30 @@
+name: trmm-mcp
+arch: ${PACKAGE_ARCH}
+platform: windows
+version: ${PACKAGE_VERSION}
+maintainer: trmm-mcp project
+description: Independent, permission-conscious MCP bridge for AI agents.
+homepage: https://github.com/coff33ninja/TRMM_MCP
+
+contents:
+  - src: ${BINARY_PATH}
+    dst: /trmm-mcp.exe
+    expand: true
+  - src: ./README.md
+    dst: /README.md
+  - src: ./CHANGELOG.md
+    dst: /CHANGELOG.md
+  - src: ./config.example.toml
+    dst: /config.example.toml
+
+msi:
+  manufacturer: trmm-mcp project
+  product_name: trmm-mcp
+  install_dir: trmm-mcp
+  per_user: true
+  minimal_ui: true
+  file_versions:
+    /trmm-mcp.exe: ""
+  properties:
+    ARPCOMMENTS: "Independent MCP server for AI agents. No background service is installed."
+    ARPURLINFOABOUT: https://github.com/coff33ninja/TRMM_MCP

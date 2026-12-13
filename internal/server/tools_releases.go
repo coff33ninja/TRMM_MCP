@@ -1,0 +1,177 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/coff33ninja/trmm-mcp/internal/releases"
+	"github.com/coff33ninja/trmm-mcp/internal/version"
+)
+
+type projectInfoInput struct{}
+type releaseLatestInput struct {
+	Channel string `json:"channel,omitempty" jsonschema:"release channel: stable or prerelease (default stable)"`
+}
+type releaseHistoryInput struct {
+	Limit   int    `json:"limit,omitempty" jsonschema:"maximum number of releases to return (default 10, maximum 20)"`
+	Channel string `json:"channel,omitempty" jsonschema:"release channel: all, stable or prerelease (default all)"`
+}
+type releaseNotesInput struct {
+	Version string `json:"version" jsonschema:"exact semantic version or Git tag, for example 0.1.0-rc.2"`
+}
+type updateCheckInput struct {
+	Channel string `json:"channel,omitempty" jsonschema:"update channel: stable or prerelease (default stable)"`
+}
+
+func (s *Server) registerReleaseTools(srv *mcp.Server) {
+	addReadTool(srv, "project_info", "Describe this independent MCP project, its current build identity, source repository and release intelligence capabilities. Does not contact the Tactical RMM API.", s.toolProjectInfo)
+	addReadTool(srv, "release_latest", "Read the latest published project release for the stable or prerelease channel from the official GitHub repository. Returns release notes and, when published, the validated machine-readable artifact manifest. Read-only; requires outbound GitHub API access.", s.toolReleaseLatest)
+	addReadTool(srv, "release_history", "Read a bounded history of published project releases. Supports all, stable or prerelease channels. Read-only; requires outbound GitHub API access.", s.toolReleaseHistory)
+	addReadTool(srv, "release_notes", "Read the exact release notes for a published semantic version or tag. Read-only; requires outbound GitHub API access.", s.toolReleaseNotes)
+	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports whether an update is available; it never downloads, installs or changes files.", s.toolUpdateCheck)
+}
+func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ projectInfoInput) (*mcp.CallToolResult, any, error) {
+	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "update_installation": "not supported; update checks are read-only"}
+	return s.jsonResponse(info)
+}
+func (s *Server) toolReleaseLatest(ctx context.Context, _ *mcp.CallToolRequest, in releaseLatestInput) (*mcp.CallToolResult, any, error) {
+	if err := s.requireReleaseClient(); err != nil {
+		return nil, nil, err
+	}
+	channel := strings.ToLower(strings.TrimSpace(in.Channel))
+	if channel == "" {
+		channel = "stable"
+	}
+	if channel != "stable" && channel != "prerelease" {
+		return nil, nil, fmt.Errorf("channel must be stable or prerelease")
+	}
+	rs, err := s.releaseClient.List(ctx, 100)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range rs {
+		if (channel == "prerelease") == r.Prerelease {
+			return s.releaseDetail(ctx, r)
+		}
+	}
+	return nil, nil, fmt.Errorf("no published %s release was found", channel)
+}
+func (s *Server) toolReleaseHistory(ctx context.Context, _ *mcp.CallToolRequest, in releaseHistoryInput) (*mcp.CallToolResult, any, error) {
+	if err := s.requireReleaseClient(); err != nil {
+		return nil, nil, err
+	}
+	limit := in.Limit
+	if limit == 0 {
+		limit = 10
+	}
+	if limit < 1 || limit > 20 {
+		return nil, nil, fmt.Errorf("limit must be between 1 and 20")
+	}
+	channel := strings.ToLower(strings.TrimSpace(in.Channel))
+	if channel == "" {
+		channel = "all"
+	}
+	if channel != "all" && channel != "stable" && channel != "prerelease" {
+		return nil, nil, fmt.Errorf("channel must be all, stable or prerelease")
+	}
+	rs, err := s.releaseClient.List(ctx, 100)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]map[string]any, 0, limit)
+	for _, r := range rs {
+		if channel == "all" || (channel == "stable" && !r.Prerelease) || (channel == "prerelease" && r.Prerelease) {
+			assetNames := make([]string, 0, len(r.Assets))
+			for _, asset := range r.Assets {
+				assetNames = append(assetNames, asset.Name)
+			}
+			out = append(out, map[string]any{"tag": r.TagName, "name": r.Name, "published_at": r.PublishedAt, "prerelease": r.Prerelease, "url": r.HTMLURL, "assets": assetNames})
+			if len(out) == limit {
+				break
+			}
+		}
+	}
+	return s.jsonResponse(map[string]any{"repository": releases.DefaultRepository, "channel": channel, "count": len(out), "releases": out})
+}
+func (s *Server) toolReleaseNotes(ctx context.Context, _ *mcp.CallToolRequest, in releaseNotesInput) (*mcp.CallToolResult, any, error) {
+	if err := s.requireReleaseClient(); err != nil {
+		return nil, nil, err
+	}
+	tag := strings.TrimSpace(in.Version)
+	if tag == "" {
+		return nil, nil, fmt.Errorf("version is required")
+	}
+	tag = strings.TrimPrefix(tag, "v")
+	r, err := s.releaseClient.Get(ctx, "v"+tag)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.jsonResponse(map[string]any{"version": r.TagName, "name": r.Name, "published_at": r.PublishedAt, "url": r.HTMLURL, "notes": r.Body})
+}
+func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in updateCheckInput) (*mcp.CallToolResult, any, error) {
+	if err := s.requireReleaseClient(); err != nil {
+		return nil, nil, err
+	}
+	channel := strings.ToLower(strings.TrimSpace(in.Channel))
+	if channel == "" {
+		channel = "stable"
+	}
+	if channel != "stable" && channel != "prerelease" {
+		return nil, nil, fmt.Errorf("channel must be stable or prerelease")
+	}
+	rs, err := s.releaseClient.List(ctx, 100)
+	if err != nil {
+		return nil, nil, err
+	}
+	var latest *releases.Release
+	for i := range rs {
+		if (channel == "prerelease") == rs[i].Prerelease {
+			latest = &rs[i]
+			break
+		}
+	}
+	if latest == nil {
+		return nil, nil, fmt.Errorf("no published %s release was found", channel)
+	}
+	result := map[string]any{"installed_version": version.Version, "latest_version": strings.TrimPrefix(latest.TagName, "v"), "channel": channel, "latest_release_url": latest.HTMLURL, "release_notes_tool": "release_notes", "update_available": false, "comparison": "unavailable"}
+	cmp, compareErr := releases.CompareVersions(version.Version, latest.TagName)
+	if compareErr != nil {
+		result["comparison"] = "installed version is not a valid SemVer value"
+	} else {
+		result["comparison"] = "semantic version comparison"
+		result["update_available"] = cmp < 0
+		result["installed_is_newer"] = cmp > 0
+		result["up_to_date"] = cmp == 0
+	}
+	return s.jsonResponse(result)
+}
+func (s *Server) requireReleaseClient() error {
+	if s.releaseClient == nil {
+		return fmt.Errorf("release intelligence is unavailable in this server instance")
+	}
+	return nil
+}
+func (s *Server) releaseDetail(ctx context.Context, r releases.Release) (*mcp.CallToolResult, any, error) {
+	result := map[string]any{"release": r, "manifest": nil, "manifest_status": "not published"}
+	if m, err := s.releaseClient.Manifest(ctx, r); err == nil {
+		result["manifest"] = m
+		result["manifest_status"] = "validated"
+	} else {
+		result["manifest_status"] = err.Error()
+	}
+	return s.jsonResponse(result)
+}
+func (s *Server) jsonResponse(v any) (*mcp.CallToolResult, any, error) {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.cfg.Tactical.MaxOutputBytes > 0 && len(data) > s.cfg.Tactical.MaxOutputBytes {
+		return nil, nil, fmt.Errorf("release information exceeds the configured %d-character response limit; request fewer releases or read one release at a time", s.cfg.Tactical.MaxOutputBytes)
+	}
+	return s.respond(string(data))
+}

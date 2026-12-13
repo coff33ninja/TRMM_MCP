@@ -40,6 +40,7 @@ func run() error {
 		initConfig  bool
 		force       bool
 		showVersion bool
+		standalone  bool
 	)
 	flag.StringVar(&configPath, "config", "", "path to trmm-mcp.toml (default: ./trmm-mcp.toml, then the user config directory)")
 	flag.StringVar(&transport, "transport", "", "override server.transport: stdio or http")
@@ -49,6 +50,7 @@ func run() error {
 	flag.BoolVar(&initConfig, "init", false, "write an example config file and exit")
 	flag.BoolVar(&force, "force", false, "overwrite an existing file when used with -init")
 	flag.BoolVar(&showVersion, "version", false, "print the version and exit")
+	flag.BoolVar(&standalone, "standalone", false, "run project and release tools without loading a Tactical RMM integration")
 	flag.Parse()
 
 	if showVersion {
@@ -65,12 +67,30 @@ func run() error {
 		return nil
 	}
 
-	cfg, path, err := config.Load(configPath)
-	if err != nil {
-		if configPath == "" {
-			return fmt.Errorf("%w\n\nCreate a config with: trmm-mcp -init", err)
+	var (
+		cfg  config.Config
+		path string
+		err  error
+	)
+	if standalone {
+		if check {
+			return fmt.Errorf("-check requires the Tactical RMM integration and cannot be used with -standalone")
 		}
-		return err
+		if strings.TrimSpace(configPath) != "" {
+			return fmt.Errorf("-config is not used with -standalone; transport settings come from environment variables")
+		}
+		cfg, err = config.Standalone()
+		if err != nil {
+			return err
+		}
+	} else {
+		cfg, path, err = config.Load(configPath)
+		if err != nil {
+			if configPath == "" {
+				return fmt.Errorf("%w\n\nCreate a config with: trmm-mcp -init", err)
+			}
+			return err
+		}
 	}
 	// Command line flags win over file and environment values.
 	if strings.TrimSpace(transport) != "" {
@@ -82,7 +102,19 @@ func run() error {
 	if strings.TrimSpace(logLevel) != "" {
 		cfg.Logging.Level = logLevel
 	}
-	if err := cfg.Validate(); err != nil {
+	if standalone {
+		if err := cfg.ValidateServer(); err != nil {
+			return err
+		}
+		cfg.Logging.Level = strings.ToLower(strings.TrimSpace(cfg.Logging.Level))
+		switch cfg.Logging.Level {
+		case "", "info":
+			cfg.Logging.Level = "info"
+		case "debug", "warn", "error":
+		default:
+			return fmt.Errorf("logging.level %q must be debug, info, warn or error", cfg.Logging.Level)
+		}
+	} else if err := cfg.Validate(); err != nil {
 		return err
 	}
 
@@ -92,25 +124,29 @@ func run() error {
 	}
 	defer closeLog()
 
-	if path == "" {
+	if standalone {
+		logger.Info("standalone mode: Tactical RMM configuration is not loaded")
+	} else if path == "" {
 		logger.Warn("no config file found, using environment variables and defaults")
 	} else {
 		logger.Info("loaded config", "path", path)
 	}
 
-	api, err := trmm.New(trmm.Options{
-		BaseURL:            cfg.Tactical.BaseURL,
-		APIKey:             cfg.Tactical.APIKey,
-		Timeout:            cfg.Tactical.Timeout.Duration(),
-		InsecureSkipVerify: cfg.Tactical.InsecureSkipVerify,
-		UserAgent:          "trmm-mcp/" + version.Version,
-	})
-	if err != nil {
-		return err
-	}
-
-	if check {
-		return runCheck(cfg, api)
+	var api *trmm.Client
+	if !standalone {
+		api, err = trmm.New(trmm.Options{
+			BaseURL:            cfg.Tactical.BaseURL,
+			APIKey:             cfg.Tactical.APIKey,
+			Timeout:            cfg.Tactical.Timeout.Duration(),
+			InsecureSkipVerify: cfg.Tactical.InsecureSkipVerify,
+			UserAgent:          "trmm-mcp/" + version.Version,
+		})
+		if err != nil {
+			return err
+		}
+		if check {
+			return runCheck(cfg, api)
+		}
 	}
 
 	srv := server.New(cfg, api, logger)
@@ -121,10 +157,14 @@ func run() error {
 		return runHTTP(ctx, cfg, srv, logger)
 	}
 
-	logger.Info("serving MCP over stdio",
-		"base_url", cfg.Tactical.BaseURL,
-		"write_tools", cfg.Tactical.AllowWrite,
-	)
+	if standalone {
+		logger.Info("serving standalone project/release MCP over stdio")
+	} else {
+		logger.Info("serving MCP over stdio",
+			"base_url", cfg.Tactical.BaseURL,
+			"write_tools", cfg.Tactical.AllowWrite,
+		)
+	}
 	if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}

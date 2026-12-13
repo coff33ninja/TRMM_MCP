@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/coff33ninja/trmm-mcp/internal/config"
+	"github.com/coff33ninja/trmm-mcp/internal/releases"
 	"github.com/coff33ninja/trmm-mcp/internal/trmm"
 	"github.com/coff33ninja/trmm-mcp/internal/version"
 )
@@ -133,6 +134,10 @@ func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
 }
 
 func newTestSession(t *testing.T, allowWrite bool, tune func(*config.Config), failAgentList ...bool) *mcp.ClientSession {
+	return newTestSessionWithReleaseClient(t, allowWrite, tune, nil, failAgentList...)
+}
+
+func newTestSessionWithReleaseClient(t *testing.T, allowWrite bool, tune func(*config.Config), releaseClient *releases.Client, failAgentList ...bool) *mcp.ClientSession {
 	t.Helper()
 	backend := fakeRMM(t, failAgentList...)
 
@@ -154,7 +159,7 @@ func newTestSession(t *testing.T, allowWrite bool, tune func(*config.Config), fa
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := New(cfg, api, logger)
+	srv := NewWithReleaseClient(cfg, api, logger, releaseClient)
 
 	ctx := context.Background()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
@@ -234,11 +239,22 @@ func TestServerInfoIncludesMCPBuildIdentity(t *testing.T) {
 	}
 }
 
+func TestProjectInfoIdentifiesIndependentProduct(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+	out := callTool(t, cs, "project_info", map[string]any{})
+	for _, want := range []string{"Agent Systems Bridge", "\"independent\": true", "\"tactical_rmm_affiliation\": false", "release_manifest_schema"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("project_info missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestToolRegistration(t *testing.T) {
 	cs := newTestSession(t, true, nil)
 	tools := listToolNames(t, cs)
 
 	wantRead := []string{
+		"project_info", "release_latest", "release_history", "release_notes", "update_check",
 		"trmm_server_info", "trmm_api_get",
 		"trmm_list_clients", "trmm_list_sites", "trmm_list_alerts", "trmm_audit_log",
 		"trmm_pending_actions", "trmm_list_scripts", "trmm_get_script", "trmm_list_tasks",
@@ -411,5 +427,79 @@ func TestOutputCap(t *testing.T) {
 	out := callTool(t, cs, "trmm_list_agents", nil)
 	if len(out) > 4096 {
 		t.Fatalf("output not capped: %d bytes", len(out))
+	}
+}
+
+func TestStandaloneServerOnlyExposesProjectAndReleaseTools(t *testing.T) {
+	cfg := config.Default()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := NewWithReleaseClient(cfg, nil, logger, nil)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(context.Background(), serverTransport, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	t.Cleanup(func() { _ = ss.Close() })
+	client := mcp.NewClient(&mcp.Implementation{Name: "standalone-test", Version: "0.0.1"}, nil)
+	cs, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	tools := listToolNames(t, cs)
+	if len(tools) != 5 {
+		t.Fatalf("standalone server registered %d tools, want 5: %v", len(tools), tools)
+	}
+	if _, ok := tools["project_info"]; !ok {
+		t.Fatal("standalone server is missing project_info")
+	}
+	if _, ok := tools["trmm_list_agents"]; ok {
+		t.Fatal("standalone server must not register Tactical tools")
+	}
+	out := callTool(t, cs, "project_info", map[string]any{})
+	if !strings.Contains(out, "Agent Systems Bridge") {
+		t.Fatalf("project_info response: %s", out)
+	}
+}
+
+func TestReleaseToolsAndUpdateCheck(t *testing.T) {
+	oldVersion := version.Version
+	version.Version = "0.1.0-rc.1"
+	t.Cleanup(func() { version.Version = oldVersion })
+
+	releaseList := []releases.Release{
+		{TagName: "v0.1.0-rc.2", Name: "Candidate 2", Body: "RC fixes", Prerelease: true, HTMLURL: "https://example.test/rc2"},
+		{TagName: "v0.1.0", Name: "Stable", Body: "Stable notes", HTMLURL: "https://example.test/stable"},
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/repos/coff33ninja/TRMM_MCP/releases":
+			_ = json.NewEncoder(w).Encode(releaseList)
+		case r.URL.Path == "/repos/coff33ninja/TRMM_MCP/releases/tags/v0.1.0":
+			_ = json.NewEncoder(w).Encode(releaseList[1])
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(api.Close)
+	releaseClient := releases.NewClientWithHTTP(releases.DefaultRepository, "", api.URL, api.Client())
+	cs := newTestSessionWithReleaseClient(t, false, nil, releaseClient)
+
+	latest := callTool(t, cs, "release_latest", map[string]any{"channel": "stable"})
+	if !strings.Contains(latest, "v0.1.0") || !strings.Contains(latest, "Stable notes") {
+		t.Fatalf("release_latest returned unexpected result: %s", latest)
+	}
+	history := callTool(t, cs, "release_history", map[string]any{"channel": "prerelease", "limit": 5})
+	if !strings.Contains(history, "v0.1.0-rc.2") || strings.Contains(history, "v0.1.0\"") {
+		t.Fatalf("release_history channel filter failed: %s", history)
+	}
+	notes := callTool(t, cs, "release_notes", map[string]any{"version": "0.1.0"})
+	if !strings.Contains(notes, "Stable notes") {
+		t.Fatalf("release_notes returned unexpected result: %s", notes)
+	}
+	check := callTool(t, cs, "update_check", map[string]any{"channel": "stable"})
+	if !strings.Contains(check, "\"update_available\": true") || !strings.Contains(check, "\"latest_version\": \"0.1.0\"") {
+		t.Fatalf("update_check failed to identify newer stable version: %s", check)
 	}
 }

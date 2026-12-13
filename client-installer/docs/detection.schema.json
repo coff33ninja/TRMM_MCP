@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/coff33ninja/TRMM_MCP/blob/main/client-installer/docs/detection.schema.json",
+  "title": "trmm-mcp-setup detection report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "mode", "clients", "notice"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "mode": { "const": "read-only" },
+    "notice": { "type": "string" },
+    "clients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "detected", "support_level"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "detected": { "type": "boolean" },
+          "support_level": { "enum": ["cli-managed", "file-managed"] },
+          "executable": { "type": "string" },
+          "config_paths": { "type": "array", "items": { "type": "string" } },
+          "existing_config_paths": { "type": "array", "items": { "type": "string" } },
+          "detected_by": { "type": "array", "items": { "type": "string" } },
+          "notes": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

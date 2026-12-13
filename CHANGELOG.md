@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added standalone mode that exposes project and release intelligence without loading a Tactical RMM configuration or credentials.
+- Added read-only MCP tools for project identity, latest release, release history, exact release notes, and SemVer update checks.
+- Defined release manifest schema v1 and a Go generator that binds tagged GitHub release metadata to artifact SHA-256 checksums.
+- Extended tagged-release automation to attach a validated `release-manifest.json` asset.
+- Replaced future ZIP/TAR release packaging with direct platform binaries and Linux DEB/RPM packages.
+- Added per-user Windows MSI packaging for AMD64 and ARM64 stable releases, with MSI checksums included in the release manifest.
+- Added CI smoke tests that build both Windows architectures and generate both MSI packages.
+- Documented the independent project vision, architecture boundaries, native packaging direction, optional AI-client installer, and controlled update model.
+- Added the detailed AI-client installer specification and corrected Claude Desktop, Codex CLI and OpenCode registration examples against current client documentation.
+- Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and a no-write registration-plan preview. Claude Desktop, Cursor and Windsurf JSON configurations now receive duplicate-key, syntax, and registration-conflict inspection; no configuration writes are implemented.
+- Added the update-agent specification covering Sigstore release identity, artifact verification, explicit update approval, staging and rollback.
+- Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests; a real tagged run is still pending.
+
 ## [0.1.0-rc.2] - 2026-12-13
 
 ### Added

@@ -1,0 +1,212 @@
+package clients
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+)
+
+type Client struct {
+	ID                  string   `json:"id"`
+	Name                string   `json:"name"`
+	Detected            bool     `json:"detected"`
+	SupportLevel        string   `json:"support_level"`
+	Executable          string   `json:"executable,omitempty"`
+	ConfigPaths         []string `json:"config_paths,omitempty"`
+	ExistingConfigPaths []string `json:"existing_config_paths,omitempty"`
+	DetectedBy          []string `json:"detected_by,omitempty"`
+	Notes               []string `json:"notes,omitempty"`
+}
+
+type Detector struct {
+	GOOS          string
+	HomeDir       string
+	AppData       string
+	LocalAppData  string
+	XDGConfigHome string
+	LookPath      func(string) (string, error)
+	Exists        func(string) bool
+}
+
+func NewDetector() Detector {
+	home, _ := os.UserHomeDir()
+	return Detector{
+		GOOS:          runtime.GOOS,
+		HomeDir:       home,
+		AppData:       os.Getenv("APPDATA"),
+		LocalAppData:  os.Getenv("LOCALAPPDATA"),
+		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
+		LookPath:      exec.LookPath,
+		Exists: func(path string) bool {
+			info, err := os.Stat(path)
+			return err == nil && !info.IsDir()
+		},
+	}
+}
+
+func (d Detector) DetectAll() []Client {
+	home := d.HomeDir
+	configHome := d.XDGConfigHome
+	if configHome == "" {
+		configHome = filepath.Join(home, ".config")
+	}
+	claudeConfigHome := d.XDGConfigHome
+	switch d.GOOS {
+	case "windows":
+		claudeConfigHome = d.AppData
+		if claudeConfigHome == "" {
+			claudeConfigHome = filepath.Join(home, "AppData", "Roaming")
+		}
+	case "darwin":
+		claudeConfigHome = filepath.Join(home, "Library", "Application Support")
+	default:
+		if claudeConfigHome == "" {
+			claudeConfigHome = configHome
+		}
+	}
+
+	clients := []Client{
+		{
+			ID:           "claude-code",
+			Name:         "Claude Code",
+			SupportLevel: "cli-managed",
+			ConfigPaths:  []string{filepath.Join(home, ".claude.json")},
+			Notes:        []string{"Detection checks the CLI path only; it does not run Claude Code or probe its version."},
+		},
+		{
+			ID:           "codex-cli",
+			Name:         "Codex CLI",
+			SupportLevel: "cli-managed",
+			ConfigPaths:  []string{filepath.Join(home, ".codex", "config.toml")},
+			Notes:        []string{"Detection checks the CLI path and known config file; it does not run Codex or probe its version."},
+		},
+		{
+			ID:           "opencode",
+			Name:         "OpenCode",
+			SupportLevel: "cli-managed",
+			ConfigPaths: []string{
+				filepath.Join(configHome, "opencode", "opencode.json"),
+				filepath.Join(configHome, "opencode", "opencode.jsonc"),
+			},
+			Notes: []string{"Current configuration nests servers under mcp.servers; the installer must not write the legacy top-level mcp map."},
+		},
+		{
+			ID:           "vscode-copilot",
+			Name:         "VS Code with GitHub Copilot",
+			SupportLevel: "cli-managed",
+			Notes:        []string{"The code CLI can add a server to the active user profile; portable Copilot CLI configuration is a separate target."},
+		},
+		{
+			ID:           "claude-desktop",
+			Name:         "Claude Desktop",
+			SupportLevel: "file-managed",
+			ConfigPaths: []string{
+				claudeDesktopConfig(d.GOOS, home, claudeConfigHome),
+			},
+		},
+		{
+			ID:           "cursor",
+			Name:         "Cursor",
+			SupportLevel: "file-managed",
+			ConfigPaths:  []string{filepath.Join(home, ".cursor", "mcp.json")},
+		},
+		{
+			ID:           "windsurf",
+			Name:         "Windsurf",
+			SupportLevel: "file-managed",
+			ConfigPaths:  []string{filepath.Join(home, ".codeium", "windsurf", "mcp_config.json")},
+		},
+	}
+
+	commands := map[string]string{
+		"claude-code":    "claude",
+		"codex-cli":      "codex",
+		"opencode":       "opencode",
+		"vscode-copilot": "code",
+	}
+	for i := range clients {
+		if command := commands[clients[i].ID]; command != "" && d.LookPath != nil {
+			if path, err := d.LookPath(command); err == nil && path != "" {
+				clients[i].Executable = path
+				clients[i].DetectedBy = append(clients[i].DetectedBy, "command:"+command)
+			}
+		}
+		if clients[i].ID == "claude-desktop" || clients[i].ID == "cursor" || clients[i].ID == "windsurf" {
+			if path := d.findDesktopApp(clients[i].ID); path != "" {
+				clients[i].Executable = path
+				clients[i].DetectedBy = append(clients[i].DetectedBy, "application:"+path)
+			}
+		}
+		for _, path := range clients[i].ConfigPaths {
+			if path != "" && d.Exists != nil && d.Exists(path) {
+				clients[i].ExistingConfigPaths = append(clients[i].ExistingConfigPaths, path)
+				clients[i].DetectedBy = append(clients[i].DetectedBy, "config:"+path)
+			}
+		}
+		clients[i].Detected = len(clients[i].DetectedBy) > 0
+		if !clients[i].Detected {
+			clients[i].Notes = append(clients[i].Notes, "No supported executable or configuration file was found in the documented locations.")
+		}
+	}
+	return clients
+}
+
+func claudeDesktopConfig(goos, home, configHome string) string {
+	switch goos {
+	case "windows":
+		return filepath.Join(configHome, "Claude", "claude_desktop_config.json")
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	default:
+		return filepath.Join(configHome, "Claude", "claude_desktop_config.json")
+	}
+}
+
+func (d Detector) findDesktopApp(id string) string {
+	var candidates []string
+	switch d.GOOS {
+	case "windows":
+		base := d.LocalAppData
+		if base == "" {
+			base = filepath.Join(d.HomeDir, "AppData", "Local")
+		}
+		switch id {
+		case "claude-desktop":
+			candidates = []string{filepath.Join(base, "Programs", "Claude", "Claude.exe")}
+		case "cursor":
+			candidates = []string{filepath.Join(base, "Programs", "Cursor", "Cursor.exe")}
+		case "windsurf":
+			candidates = []string{filepath.Join(base, "Programs", "Windsurf", "Windsurf.exe")}
+		}
+	case "darwin":
+		app := map[string]string{
+			"claude-desktop": "Claude",
+			"cursor":         "Cursor",
+			"windsurf":       "Windsurf",
+		}[id]
+		if app != "" {
+			candidates = []string{
+				filepath.Join("/Applications", app+".app", "Contents", "MacOS", app),
+				filepath.Join(d.HomeDir, "Applications", app+".app", "Contents", "MacOS", app),
+			}
+		}
+	default:
+		command := map[string]string{
+			"claude-desktop": "claude-desktop",
+			"cursor":         "cursor",
+			"windsurf":       "windsurf",
+		}[id]
+		if command != "" && d.LookPath != nil {
+			if path, err := d.LookPath(command); err == nil {
+				return path
+			}
+		}
+	}
+	for _, path := range candidates {
+		if d.Exists != nil && d.Exists(path) {
+			return path
+		}
+	}
+	return ""
+}

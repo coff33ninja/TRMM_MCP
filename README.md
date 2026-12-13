@@ -1,16 +1,43 @@
 # trmm-mcp
 
-An MCP server for [Tactical RMM](https://tacticalrmm.com). It gives MCP clients
-(Claude Desktop, Codex, OpenCode, Cursor, …) a typed, read-friendly view of a
-Tactical instance plus the actions an administrator actually needs: run a
-command or script, reboot a machine, install approved patches, start or stop a
-service.
+**An independent side project. Not affiliated with, endorsed by, or an official product of Tactical RMM.**
 
-One binary, one config file, stdio by default (Streamable HTTP on request).
-Nothing is hard-coded to a particular instance: each user points it at their own
-URL and API key.
+This project exists because the MCP servers and integrations available to the maintainer did not meet the desired combination of a standalone Go binary, useful system/API access, and deliberate permission handling. The goal is to make tools understandable and safe for both humans and AI agents: one small executable, read-only by default, with consequential actions explicitly enabled and controlled.
 
-## Requirements
+The current implementation's first integration is the Tactical RMM API. That is an initial adapter and use case, not the project's ownership, identity, or long-term limit. The project is intended to grow through clearly separated integrations while keeping its core independent.
+
+One binary, one config file, stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run the core server.
+
+See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
+
+## Standalone project and release mode
+
+The core can run without a Tactical RMM account or configuration file:
+
+```powershell
+.\bin\trmm-mcp.exe -standalone
+```
+
+Standalone mode exposes project identity and read-only release intelligence.
+It does not register Tactical RMM tools, load the Tactical configuration, or
+require an API key. For HTTP transport, set `TRMM_TRANSPORT=http` and
+`TRMM_HTTP_ADDR=127.0.0.1:8099` before launching. Non-loopback HTTP listeners
+require `TRMM_HTTP_AUTH_TOKEN` with at least 32 characters.
+
+Release lookups use the project's GitHub Releases API. Because this repository
+is private, configure `TRMM_RELEASE_GITHUB_TOKEN` with a fine-grained token
+that has read-only Contents access to this repository. The token is used only
+for release metadata requests and is never returned to MCP clients. If the
+repository is made public later, this token will no longer be necessary.
+Without network access, `project_info` still works, while release lookups
+return a clear error.
+
+Standalone mode is useful for AI clients that only need project/release
+intelligence. It is not yet a general-purpose local systems adapter.
+
+## Current integration: Tactical RMM
+
+The current adapter requires:
 
 - Go 1.27.5 or newer to build (`go version`), no cgo.
 - A Tactical RMM instance you can reach over HTTPS.
@@ -76,27 +103,55 @@ git-ignored file. Relative paths resolve against the config file's directory.
 
 All clients use the same command; only the wrapper differs. Replace the paths.
 
-**Claude Desktop / Codex (`~/.codex/config.toml`)**:
+For project/release intelligence without the Tactical RMM adapter, use
+`-standalone` and omit the config file. Client-specific examples follow.
 
-```toml
-[mcp_servers.trmm]
-command = "C:/tools/trmm-mcp/trmm-mcp.exe"
-args = ["-config", "C:/tools/trmm-mcp/trmm-mcp.toml"]
-```
+The optional installer preview lives in `client-installer/`. Its `detect`
+command identifies supported AI clients, and `plan` prints proposed CLI
+arguments or manual configuration snippets. Both are read-only; duplicate
+conflict checks and registration/removal are not implemented yet. See the
+[installer specification](docs/CLIENT_INSTALLER_SPEC.md).
 
-**OpenCode (`opencode.json`)**:
+**Claude Desktop** (`%APPDATA%/Claude/claude_desktop_config.json`):
 
 ```json
 {
-  "mcp": {
-    "trmm": {
-      "type": "local",
-      "command": ["C:/tools/trmm-mcp/trmm-mcp.exe"],
-      "enabled": true
+  "mcpServers": {
+    "trmm-mcp": {
+      "command": "C:/tools/trmm-mcp/trmm-mcp.exe",
+      "args": ["-standalone"]
     }
   }
 }
 ```
+
+**Codex CLI** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.trmm-mcp]
+command = "C:/tools/trmm-mcp/trmm-mcp.exe"
+args = ["-standalone"]
+```
+
+**OpenCode** (`opencode.json`):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "trmm-mcp": {
+        "type": "local",
+        "command": ["C:/tools/trmm-mcp/trmm-mcp.exe", "-standalone"]
+      }
+    }
+  }
+}
+```
+
+For Tactical-integrated mode, replace `-standalone` with
+`-config C:/tools/trmm-mcp/trmm-mcp.toml`. Keep the API key in that protected
+configuration file, not in the AI client's MCP configuration.
 
 **Streamable HTTP** (for clients that cannot spawn a process):
 
@@ -115,7 +170,25 @@ reverse proxy when traffic leaves the local machine. A loopback listener is not 
 Use `-log-level debug` for request-level diagnostics. Logs always go to stderr
 so they never corrupt the stdio protocol.
 
-## Tools
+## Project and release tools
+
+These tools are available in both standalone and Tactical-integrated modes:
+
+| Tool | What it does |
+| --- | --- |
+| `project_info` | Independent project identity, build metadata and supported release channels |
+| `release_latest` | Latest stable or prerelease, including a validated manifest when available |
+| `release_history` | Bounded release history filtered by channel |
+| `release_notes` | Exact notes for a selected version |
+| `update_check` | SemVer comparison with upstream; never installs or downloads an update |
+
+Release tools contact the fixed project GitHub repository. On a private repository,
+set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained read-only token. The manifest
+is generated during tagged release publication from GitHub release metadata and
+the exact `checksums.txt` asset. The current published RC2 predates this manifest;
+future releases will include it.
+
+## Tactical RMM tools
 
 ### Read-only
 
@@ -225,8 +298,11 @@ host is online in Tactical.
 
 Release versioning follows Semantic Versioning. See [`CHANGELOG.md`](CHANGELOG.md)
 for user-visible changes, [`VERSION`](VERSION) for the current version baseline,
-and [`docs/RELEASING.md`](docs/RELEASING.md) for the candidate/stable release
-procedure. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md).
+[`docs/RELEASING.md`](docs/RELEASING.md) for the release procedure, and
+[`docs/PROJECT_VISION.md`](docs/PROJECT_VISION.md) for the product and packaging
+roadmap. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md).
+
+The current published candidate is [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2), which predates the native packaging work and still contains the original ZIP/TAR archives. The updated release pipeline now builds direct Windows `.exe`, Linux and macOS binaries, Linux DEB/RPM packages, and per-user Windows MSI packages for stable releases (AMD64 and ARM64). MSI packages are stable-only because Windows Installer uses a three-part numeric product version and cannot represent SemVer prerelease ordering safely. The GoReleaser snapshot and MSI install/upgrade/uninstall flows have passed local validation; the next tagged release will validate publication on GitHub. Flatpak remains deferred because sandbox restrictions conflict with a headless systems bridge's host-access needs. See the project vision and release guide for details.
 
 Build a local executable on Windows with:
 
@@ -237,6 +313,4 @@ Build a local executable on Windows with:
 
 Local builds embed the `VERSION` value, Git commit, UTC build time and dirty-tree
 status. For a release build, require an exact matching tag and a clean tree with
-`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform release
-archives are built from Git tags by GoReleaser and the GitHub Release workflow.
-The first published candidate is [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2), with Windows, Linux and macOS AMD64/ARM64 archives and SHA-256 checksums. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes.
+`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform release artifacts are currently built from Git tags by GoReleaser and the GitHub Release workflow. The existing `v0.1.0-rc.2` candidate contains Windows ZIP and Linux/macOS TAR.GZ archives with SHA-256 checksums. These are transitional artifacts, not the intended final installer experience. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. The native packaging roadmap is documented in [`docs/PROJECT_VISION.md`](docs/PROJECT_VISION.md).

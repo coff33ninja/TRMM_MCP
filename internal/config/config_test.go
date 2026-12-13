@@ -228,3 +228,37 @@ func TestParseDuration(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+func TestStandaloneDoesNotRequireTacticalCredentials(t *testing.T) {
+	t.Setenv(EnvTransport, "")
+	t.Setenv(EnvHTTPAddr, "")
+	t.Setenv(EnvHTTPAuthToken, "")
+	t.Setenv(EnvLogLevel, "")
+	cfg, err := Standalone()
+	if err != nil {
+		t.Fatalf("Standalone: %v", err)
+	}
+	if cfg.Tactical.BaseURL != "" || cfg.Tactical.APIKey != "" {
+		t.Fatalf("standalone mode unexpectedly populated Tactical credentials")
+	}
+	if cfg.Server.Transport != "stdio" {
+		t.Fatalf("transport = %q, want stdio", cfg.Server.Transport)
+	}
+}
+
+func TestStandaloneRequiresBearerTokenForNonLoopbackHTTP(t *testing.T) {
+	t.Setenv(EnvTransport, "http")
+	t.Setenv(EnvHTTPAddr, "0.0.0.0:8099")
+	t.Setenv(EnvHTTPAuthToken, "")
+	if _, err := Standalone(); err == nil || !strings.Contains(err.Error(), "http_auth_token") {
+		t.Fatalf("expected HTTP auth validation error, got %v", err)
+	}
+	t.Setenv(EnvHTTPAuthToken, "01234567890123456789012345678901")
+	cfg, err := Standalone()
+	if err != nil {
+		t.Fatalf("Standalone with token: %v", err)
+	}
+	if cfg.Server.HTTPAuthToken == "" {
+		t.Fatal("HTTP auth token was not loaded")
+	}
+}

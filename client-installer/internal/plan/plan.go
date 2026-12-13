@@ -1,0 +1,194 @@
+package plan
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
+)
+
+type Request struct {
+	BinaryPath string
+	ConfigPath string
+	Mode       string
+	ServerName string
+	Clients    []clients.Client
+}
+
+type Report struct {
+	SchemaVersion int          `json:"schema_version"`
+	Mode          string       `json:"mode"`
+	ServerName    string       `json:"server_name"`
+	BinaryPath    string       `json:"binary_path"`
+	Arguments     []string     `json:"server_arguments"`
+	Plans         []ClientPlan `json:"plans"`
+	Notice        string       `json:"notice"`
+}
+
+type ClientPlan struct {
+	ClientID      string                 `json:"client_id"`
+	ClientName    string                 `json:"client_name"`
+	Detected      bool                   `json:"detected"`
+	Action        string                 `json:"action"`
+	Method        string                 `json:"method"`
+	Executable    string                 `json:"executable,omitempty"`
+	Arguments     []string               `json:"arguments,omitempty"`
+	ConfigPath    string                 `json:"config_path,omitempty"`
+	ConfigSnippet map[string]any         `json:"config_snippet,omitempty"`
+	ConflictCheck string                 `json:"conflict_check"`
+	Inspection    *configedit.Inspection `json:"inspection,omitempty"`
+	Notes         []string               `json:"notes,omitempty"`
+}
+
+func Build(req Request) (Report, error) {
+	if req.ServerName == "" {
+		req.ServerName = "trmm-mcp"
+	}
+	if !validServerName(req.ServerName) {
+		return Report{}, fmt.Errorf("server name must be 1-64 characters using only letters, numbers, hyphens or underscores")
+	}
+	if req.Mode == "" {
+		req.Mode = "standalone"
+	}
+	if req.Mode != "standalone" && req.Mode != "integrated" {
+		return Report{}, fmt.Errorf("unsupported mode %q: use standalone or integrated", req.Mode)
+	}
+	if !filepath.IsAbs(req.BinaryPath) {
+		return Report{}, fmt.Errorf("binary path must be absolute")
+	}
+	info, err := os.Stat(req.BinaryPath)
+	if err != nil {
+		return Report{}, fmt.Errorf("cannot access core binary: %w", err)
+	}
+	if info.IsDir() {
+		return Report{}, fmt.Errorf("binary path points to a directory")
+	}
+	if req.Mode == "integrated" {
+		if req.ConfigPath == "" || !filepath.IsAbs(req.ConfigPath) {
+			return Report{}, fmt.Errorf("integrated mode requires an absolute --config path")
+		}
+	}
+
+	serverArgs := []string{"-standalone"}
+	if req.Mode == "integrated" {
+		serverArgs = []string{"-config", filepath.Clean(req.ConfigPath)}
+	}
+
+	report := Report{
+		SchemaVersion: 1,
+		Mode:          "read-only-plan",
+		ServerName:    req.ServerName,
+		BinaryPath:    filepath.Clean(req.BinaryPath),
+		Arguments:     serverArgs,
+		Plans:         make([]ClientPlan, 0, len(req.Clients)),
+		Notice:        "Preview only. Supported JSON file adapters read configuration to detect conflicts; no configuration is changed. CLI-managed adapters are not yet queried for existing registrations.",
+	}
+
+	for _, client := range req.Clients {
+		item := ClientPlan{
+			ClientID:      client.ID,
+			ClientName:    client.Name,
+			Detected:      client.Detected,
+			Action:        "not-detected",
+			Method:        client.SupportLevel,
+			ConflictCheck: "not-supported",
+		}
+		if !client.Detected {
+			item.Notes = []string{"Client was not detected; no registration is proposed."}
+			report.Plans = append(report.Plans, item)
+			continue
+		}
+
+		item.Action = "would-register"
+		switch client.ID {
+		case "claude-code":
+			if !hasCLI(&item, client.Executable) {
+				break
+			}
+			item.Arguments = append([]string{"mcp", "add", "--transport", "stdio", "--scope", "user", req.ServerName, "--", req.BinaryPath}, serverArgs...)
+		case "codex-cli":
+			if !hasCLI(&item, client.Executable) {
+				break
+			}
+			item.Arguments = append([]string{"mcp", "add", req.ServerName, "--", req.BinaryPath}, serverArgs...)
+		case "opencode":
+			if !hasCLI(&item, client.Executable) {
+				break
+			}
+			item.Arguments = append([]string{"mcp", "add", "--global", req.ServerName, "--", req.BinaryPath}, serverArgs...)
+		case "vscode-copilot":
+			if !hasCLI(&item, client.Executable) {
+				break
+			}
+			config := map[string]any{
+				"name":    req.ServerName,
+				"type":    "stdio",
+				"command": req.BinaryPath,
+				"args":    serverArgs,
+			}
+			payload, err := json.Marshal(config)
+			if err != nil {
+				return Report{}, fmt.Errorf("encode VS Code registration: %w", err)
+			}
+			item.Arguments = []string{"--add-mcp", string(payload)}
+			item.ConfigSnippet = config
+		case "claude-desktop", "cursor", "windsurf":
+			item.Method = "file"
+			if len(client.ConfigPaths) == 0 {
+				return Report{}, fmt.Errorf("client %s has no known configuration path", client.ID)
+			}
+			item.ConfigPath = client.ConfigPaths[0]
+			item.ConfigSnippet = map[string]any{
+				"mcpServers": map[string]any{
+					req.ServerName: map[string]any{
+						"command": req.BinaryPath,
+						"args":    serverArgs,
+					},
+				},
+			}
+			inspection := configedit.Inspect(item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs)
+			item.Inspection = &inspection
+			item.ConflictCheck = inspection.ConflictCheck
+			switch inspection.Status {
+			case "already-managed":
+				item.Action = "already-configured"
+			case "conflict", "invalid-config", "unreadable":
+				item.Action = "conflict"
+				item.Notes = append(item.Notes, inspection.Reason)
+			}
+		default:
+			item.Action = "unsupported"
+			item.Notes = []string{"No registration adapter exists for this client."}
+		}
+		item.Notes = append(item.Notes, "Preview only; no configuration was changed.")
+		report.Plans = append(report.Plans, item)
+	}
+	return report, nil
+}
+
+func validServerName(value string) bool {
+	if len(value) == 0 || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func hasCLI(item *ClientPlan, executable string) bool {
+	item.Method = "cli"
+	item.Executable = executable
+	if executable == "" {
+		item.Action = "needs-cli"
+		item.Notes = append(item.Notes, "The client configuration was found, but its management CLI is not available on PATH.")
+		return false
+	}
+	return true
+}

@@ -1,9 +1,12 @@
 # Release process
 
-This document defines the intended release contract for `trmm-mcp`. It is the
-operator and AI-agent reference for release preparation. Automation is being
-introduced in phases; do not assume a step is automated until its workflow is
-implemented and tested.
+This document defines the release contract for the independent `trmm-mcp`
+project. The project is not affiliated with or an official product of Tactical
+RMM; the current Tactical API adapter is one integration. See
+[`PROJECT_VISION.md`](PROJECT_VISION.md) for product identity and the longer-term
+native packaging, installer, update and release-intelligence architecture.
+This is the operator and AI-agent reference for release preparation. Do not
+assume a planned feature is available until its implementation and tests exist.
 
 ## Source of truth
 
@@ -107,32 +110,85 @@ section. Publish a non-prerelease GitHub Release with the same artifact and
 checksum discipline. The stable release must not be cut from a different or
 unreviewed tree merely to make the changelog fit.
 
-## Build artifacts
+## Build artifacts and native packaging
 
-The planned release matrix is:
+The already-published `v0.1.0-rc.2` remains an archive-based historical
+candidate. The updated pipeline removes ZIP/TAR archives for subsequent
+releases and publishes direct executable assets plus native packages:
 
-| Operating system | Architectures | Initial priority |
+| Platform | Artifacts | Release channel |
 |---|---|---|
-| Windows | amd64, arm64 | amd64 first; arm64 after validation |
-| Linux | amd64, arm64 | both |
-| macOS | amd64, arm64 | both |
+| Windows AMD64/ARM64 | Standalone `.exe` | Stable and prerelease |
+| Windows AMD64/ARM64 | Per-user `.msi` | Stable only |
+| Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Stable and prerelease |
+| macOS AMD64/ARM64 | Standalone binary | Stable and prerelease |
 
-GoReleaser currently produces these names:
+GoReleaser uses the `binary` format for direct executable assets and nFPM for
+Linux DEB/RPM packages. `nfpm.msi.yaml` and
+`scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
+v2.49.2. MSI packages install the executable and documentation under the
+current user's Programs directory. They do not create a service, alter firewall
+rules, register AI clients, or write credentials. Stable-only MSI publication
+avoids ambiguous Windows Installer upgrades between SemVer prereleases, which
+cannot be represented by MSI's three-part numeric product version.
 
-- `trmm-mcp_VERSION_windows_amd64.zip`
-- `trmm-mcp_VERSION_windows_arm64.zip`
-- `trmm-mcp_VERSION_linux_amd64.tar.gz`
-- `trmm-mcp_VERSION_linux_arm64.tar.gz`
-- `trmm-mcp_VERSION_darwin_amd64.tar.gz`
-- `trmm-mcp_VERSION_darwin_arm64.tar.gz`
-- `checksums.txt` (SHA-256 for all six archives)
+The GoReleaser snapshot build was locally validated for all six direct binaries
+and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
+x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
+successfully. The next tagged release is still required to validate the complete
+GitHub publication flow.
 
-A local clean snapshot successfully cross-compiled all six targets and verified
-all checksums. CI additionally runs native tests/builds on Ubuntu, Windows and
-macOS runners, while the Linux race detector runs on Ubuntu. Cross-compilation
-is not proof of runtime support on every architecture: candidate feedback and
-native testing should be reviewed before declaring every architecture stable.
-Package a concise README/config example with each archive.
+Flatpak remains deferred until a sandbox permission and host integration model
+is proven suitable for a headless systems MCP bridge. A signed/notarized macOS
+PKG is also deferred until a distribution signing identity and notarization
+workflow are available. See [`PROJECT_VISION.md`](PROJECT_VISION.md).
+
+Every distributable must have a SHA-256 entry and map to the same immutable
+tagged source. The release workflow appends MSI checksums to GoReleaser's
+checksum file before uploading it and generating the release manifest.
+
+## Machine-readable release metadata
+
+Schema version 1 is defined in
+[`release-manifest.schema.json`](release-manifest.schema.json). The Go model
+and validator live in `internal/releases`; the generator is
+`cmd/release-manifest`, with a thin workflow wrapper at
+`scripts/generate-release-manifest.sh`.
+
+After GoReleaser publishes the tagged binaries and `checksums.txt`, the release
+workflow downloads the checksum asset, fetches the exact GitHub release
+metadata, resolves the full commit for the tag, generates
+`release-manifest.json`, validates its fields and SHA-256 entries, and attaches
+it to that same release. A manifest is rejected if its tag/version, channel,
+commit, artifact names, URLs or checksums do not validate.
+
+The manifest records project/component, SemVer version and channel, tag, full
+commit, publication time, source/release/changelog URLs, release notes, and
+artifact names/formats/platforms/architectures/download URLs/sizes/SHA-256
+hashes. The schema is versioned independently from the binary.
+
+The MCP server exposes read-only `project_info`, `release_latest`,
+`release_history`, `release_notes` and `update_check` tools. The latest
+release response includes the manifest when present and validates it against
+GitHub's release tag and prerelease channel. Update checks compare SemVer
+versions and never download or install anything.
+
+The existing `v0.1.0-rc.2` release predates this feature. Its manifest was
+generated and validated locally against the real published release metadata
+and six asset checksums, but was not uploaded or signed. The release workflow
+now signs the final manifest with Cosign keyless GitHub OIDC, verifies the exact
+workflow/tag identity, and uploads the Sigstore bundle plus final checksums.
+A real tagged run is still required to validate the signing flow end-to-end.
+
+The repository is currently private. Standalone MCP deployments need
+`TRMM_RELEASE_GITHUB_TOKEN` set to a fine-grained token with read-only Contents
+access to this repository. The token is used only for GitHub API reads and is
+never included in tool results or logs. A public repository can use unauthenticated
+release metadata requests within GitHub's rate limits.
+
+Update installation remains a separate future phase and must use explicit
+approval, artifact verification and rollback. See
+[`PROJECT_VISION.md`](PROJECT_VISION.md).
 
 ## Build identity
 
@@ -183,7 +239,9 @@ must not silently fall back to a hardcoded version.
 - [ ] Confirm the tag points to the reviewed, CI-passing commit.
 - [ ] Build and inspect all intended platform artifacts.
 - [ ] Verify embedded version, commit and build timestamp.
-- [ ] Verify SHA-256 checksums.
+- [ ] Verify SHA-256 checksums for every binary, package, manifest and signature bundle.
+- [ ] Verify the manifest Sigstore bundle against the exact repository/workflow/tag identity and GitHub OIDC issuer.
+- [ ] Confirm the Windows MSI signing status is accurately disclosed; the current packages are unsigned.
 - [ ] Review the generated release-note excerpt against the changelog.
 - [ ] Obtain explicit approval before creating/pushing the tag or publishing.
 - [ ] After publishing, verify release classification, assets, checksums and notes.
@@ -193,8 +251,8 @@ must not silently fall back to a hardcoded version.
 
 - Phase 1 documentation and version baseline: complete.
 - Phase 2 build provenance and version validation: implemented and tested locally. `scripts/build.ps1` reads `VERSION`, embeds version/commit/UTC timestamp/dirty status, and supports clean-tree and exact-tag guards. The version formatter has unit tests, and `trmm_server_info` reports the running MCP build identity.
-- Phase 3 packaging: `.goreleaser.yaml` validated with GoReleaser v2.20.6. A clean isolated snapshot built all six Windows/Linux/macOS AMD64/ARM64 targets, produced ZIP/TAR.GZ archives and SHA-256 checksums, and passed checksum verification. The Windows AMD64 artifact was executed to verify embedded build identity.
+- Phase 3 packaging: `.goreleaser.yaml` validated with GoReleaser v2.20.6. A clean snapshot built six direct Windows/Linux/macOS AMD64/ARM64 binaries and four Linux DEB/RPM packages, with no ZIP/TAR archives. The MSI builder generated both Windows architectures; the AMD64 MSI passed local per-user install, 0.1.0-to-0.1.1 major upgrade and uninstall tests. The release workflow passes the correct GoReleaser output paths to the MSI builder. These packaging changes remain unpublished.
 - Phase 4 release automation: `.github/workflows/release.yml` validates tag/version/changelog consistency, runs Linux race tests, vet and govulncheck, extracts the exact Keep a Changelog section outside the GoReleaser clean directory, and publishes with pinned GoReleaser v2.20.6. Workflow syntax passes actionlint.
 - Release validation helpers: `scripts/check-release.sh` validates SemVer, VERSION, changelog section, clean source and exact tag commit. `scripts/extract-release-notes.sh` extracts only the matching version section. Both passed positive/negative fixture tests.
-- CI workflow includes Go formatting, race tests, vet, build and pinned govulncheck.
+- CI workflow includes Go formatting, race tests, vet, builds, pinned govulncheck, Windows AMD64/ARM64 MSI packaging smoke tests, and the separate AI-client installer module. The installer module is tested and built on native Ubuntu/Windows/macOS runners. The updated workflows pass local actionlint validation; GitHub CI has not yet run against this worktree.
 - Main-branch CI passed for the release workflow fix (run `49104040247`). The first tag `v0.1.0-rc.1` passed validation and six-target builds but was not published because of an unresolved temporary-path argument. The corrected workflow was validated with a local GoReleaser snapshot and published `v0.1.0-rc.2` successfully. Release workflow run `49104234193` passed every job.

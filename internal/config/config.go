@@ -270,8 +270,39 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Validate checks the configuration and normalises a few values.
-func (c *Config) Validate() error {
+// Standalone returns defaults and transport-only environment settings for
+// running project/release tools without loading a Tactical RMM configuration.
+func Standalone() (Config, error) {
+	c := Default()
+	if v := strings.TrimSpace(os.Getenv(EnvTransport)); v != "" {
+		c.Server.Transport = v
+	}
+	if v := strings.TrimSpace(os.Getenv(EnvHTTPAddr)); v != "" {
+		c.Server.HTTPAddr = v
+	}
+	if v := strings.TrimSpace(os.Getenv(EnvHTTPAuthToken)); v != "" {
+		c.Server.HTTPAuthToken = v
+	}
+	if v := strings.TrimSpace(os.Getenv(EnvLogLevel)); v != "" {
+		c.Logging.Level = v
+	}
+	if err := c.ValidateServer(); err != nil {
+		return c, err
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Logging.Level)) {
+	case "", "info":
+		c.Logging.Level = "info"
+	case "debug", "warn", "error":
+		c.Logging.Level = strings.ToLower(strings.TrimSpace(c.Logging.Level))
+	default:
+		return c, fmt.Errorf("logging.level %q must be debug, info, warn or error", c.Logging.Level)
+	}
+	return c, nil
+}
+
+// ValidateServer validates only MCP transport settings. It is used by
+// standalone mode, which deliberately does not load or validate API adapters.
+func (c *Config) ValidateServer() error {
 	c.Server.Transport = strings.ToLower(strings.TrimSpace(c.Server.Transport))
 	c.Server.HTTPAuthToken = strings.TrimSpace(c.Server.HTTPAuthToken)
 	if c.Server.Transport == "" {
@@ -288,7 +319,14 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("server.transport %q must be \"stdio\" or \"http\"", c.Server.Transport)
 	}
+	return nil
+}
 
+// Validate checks the full configuration and normalises a few values.
+func (c *Config) Validate() error {
+	if err := c.ValidateServer(); err != nil {
+		return err
+	}
 	c.Tactical.BaseURL = strings.TrimRight(strings.TrimSpace(c.Tactical.BaseURL), "/")
 	c.Tactical.APIKey = strings.TrimSpace(c.Tactical.APIKey)
 	if c.Tactical.BaseURL == "" {

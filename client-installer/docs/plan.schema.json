@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/coff33ninja/TRMM_MCP/blob/main/client-installer/docs/plan.schema.json",
+  "title": "trmm-mcp-setup read-only plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "mode", "server_name", "binary_path", "server_arguments", "plans", "notice"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "mode": { "const": "read-only-plan" },
+    "server_name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "binary_path": { "type": "string", "minLength": 1 },
+    "server_arguments": { "type": "array", "items": { "type": "string" } },
+    "notice": { "type": "string" },
+    "plans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["client_id", "client_name", "detected", "action", "method", "conflict_check"],
+        "properties": {
+          "client_id": { "type": "string" },
+          "client_name": { "type": "string" },
+          "detected": { "type": "boolean" },
+          "action": { "enum": ["would-register", "not-detected", "needs-cli", "unsupported", "already-configured", "conflict"] },
+          "method": { "enum": ["cli", "file", "cli-managed", "file-managed"] },
+          "executable": { "type": "string" },
+          "arguments": { "type": "array", "items": { "type": "string" } },
+          "config_path": { "type": "string" },
+          "config_snippet": { "type": "object" },
+          "conflict_check": { "enum": ["not-supported", "performed", "failed"] },
+          "inspection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "exists", "valid_json", "conflict_check", "status"],
+            "properties": {
+              "path": { "type": "string" },
+              "exists": { "type": "boolean" },
+              "valid_json": { "type": "boolean" },
+              "conflict_check": { "enum": ["performed", "failed"] },
+              "status": { "enum": ["not-present", "already-managed", "conflict", "invalid-config", "unreadable"] },
+              "registration": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command", "args"],
+                "properties": {
+                  "command": { "type": "string" },
+                  "args": { "type": "array", "items": { "type": "string" } }
+                }
+              },
+              "reason": { "type": "string" }
+            }
+          },
+          "notes": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

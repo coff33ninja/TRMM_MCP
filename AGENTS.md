@@ -2,14 +2,26 @@
 
 ## Project identity
 
-- Module: `github.com/coff33ninja/trmm-mcp`
-- Product: Tactical RMM Model Context Protocol server.
-- Read `README.md` for user-facing behaviour and setup.
+- Module: `github.com/coff33ninja/trmm-mcp` (current technical identifier; do not rename casually).
+- Product: independent, agent-oriented systems bridge and MCP server.
+- The project is not affiliated with, endorsed by, or an official product of Tactical RMM.
+- The current Tactical RMM API integration is the first adapter/use case, not the product identity.
+- Read `README.md` for user-facing behaviour and setup, and `docs/PROJECT_VISION.md` for product principles, architecture boundaries and roadmap.
+- Read `docs/CLIENT_INSTALLER_SPEC.md` before changing or implementing AI-client detection, registration, or removal.
 - Read `docs/SECURITY_AUDIT.md` before security-sensitive work or changes to the HTTP/API boundary.
 - Read `docs/RELEASING.md` before changing versions, changelog entries, build metadata, packaging, tags, or release workflows.
+- Read `docs/UPDATE_AGENT_SPEC.md` before changing release signing, artifact verification, update staging, installation, or rollback.
 
 ## Engineering rules
 
+- Preserve the standalone Go core. Keep client installers/updaters as separate components or modules unless a documented architecture decision says otherwise.
+- Keep `client-installer/` independently buildable. Its `detect` and `plan` commands must remain read-only; do not add configuration writes until the installer specification's conflict checks, backup, atomic-write, ownership and undo requirements are implemented and tested.
+- `-standalone` must start project/release MCP tools without loading Tactical RMM configuration, credentials or adapter tools. Keep the Tactical adapter conditional on a configured API client.
+- Release intelligence is read-only. Never make `update_check` download or install binaries; installation requires a separate verified updater and explicit approval.
+- Keep `docs/release-manifest.schema.json`, `internal/releases`, `cmd/release-manifest`, and the tagged-release workflow in sync. A release manifest must bind the exact tag, full commit, channel and every distributable's SHA-256 checksum. The release workflow must sign the final manifest with Cosign and verify the exact repository/workflow/tag identity before uploading it.
+- Keep release artifacts as direct platform binaries and native packages; do not reintroduce ZIP/TAR archives without a documented compatibility reason. Linux DEB/RPM packages are built by GoReleaser/nFPM. Windows MSI packages are per-user, stable-only, and must not install a service, alter firewall rules, or register AI clients.
+- Native binary/package generation is implemented in the worktree but is not published until a tagged release completes successfully. Automatic AI-client registration and self-updating remain planned features. Never document planned features as currently available.
+- Installation, client configuration changes, updates, service creation and other host mutations must be previewable, reversible where practical, and explicitly approved or governed by a clearly documented local policy.
 - Preserve unrelated user changes and untracked files. Never run destructive Git commands such as `reset --hard`, `clean`, or broad checkout/restore operations.
 - Do not stage, commit, push, create tags, publish releases, or upload artifacts unless the user explicitly authorizes that exact action.
 - Do not read, print, copy, or commit local secrets. Keep `API_KEY.txt`, `trmm-mcp.toml`, `.env*`, `config.toml`, and local key files out of Git.
@@ -43,4 +55,4 @@
 
 ## Current state
 
-Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. The first published candidate is `v0.1.0-rc.2` (workflow run `49104234193`), with six verified platform archives and SHA-256 checksums. Ordinary pushes run CI only; an explicit SemVer tag is required to publish a candidate or stable release. Continue to require CI success and explicit maintainer approval before creating/pushing each new release tag.
+Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. The first published candidate is `v0.1.0-rc.2` (workflow run `49104234193`), with six verified platform archives and SHA-256 checksums. The current uncommitted worktree replaces future ZIP/TAR releases with six direct binaries, four Linux packages and stable-only per-user Windows MSI packages; local packaging and MSI upgrade/uninstall tests pass. A separate `client-installer` Go module now performs read-only detection and registration-plan previews for seven clients. JSON file adapters inspect existing entries for conflicts without writing; CLI-managed conflict inspection and all configuration writes remain unimplemented. GitHub CI and a tagged publication have not yet validated this worktree. Ordinary pushes run CI only; an explicit SemVer tag is required to publish a candidate or stable release. Continue to require CI success and explicit maintainer approval before creating/pushing each new release tag.
