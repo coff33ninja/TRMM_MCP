@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/coff33ninja/trmm-mcp/docs/handbook"
 	"github.com/coff33ninja/trmm-mcp/internal/config"
 	"github.com/coff33ninja/trmm-mcp/internal/releases"
 	"github.com/coff33ninja/trmm-mcp/internal/trmm"
@@ -140,9 +141,13 @@ func newTestSession(t *testing.T, allowWrite bool, tune func(*config.Config), fa
 func newTestSessionWithReleaseClient(t *testing.T, allowWrite bool, tune func(*config.Config), releaseClient *releases.Client, failAgentList ...bool) *mcp.ClientSession {
 	t.Helper()
 	backend := fakeRMM(t, failAgentList...)
+	return newTestSessionWithBackend(t, backend.URL, allowWrite, tune, releaseClient)
+}
 
+func newTestSessionWithBackend(t *testing.T, baseURL string, allowWrite bool, tune func(*config.Config), releaseClient *releases.Client) *mcp.ClientSession {
+	t.Helper()
 	cfg := config.Default()
-	cfg.Tactical.BaseURL = backend.URL
+	cfg.Tactical.BaseURL = baseURL
 	cfg.Tactical.APIKey = "test-key"
 	cfg.Tactical.AllowWrite = allowWrite
 	if tune != nil {
@@ -264,6 +269,12 @@ func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
 	if windows["updater_activation_msi_managed_installs_supported"] != false || windows["updater_activation_program_files_supported"] != false {
 		t.Fatalf("managed installation guards missing: %#v", windows)
 	}
+	if windows["updater_activation_platform_capability_only"] != true || windows["updater_activation_current_installation_detected"] != false || windows["updater_activation_current_installation_supported"] != nil {
+		t.Fatalf("activation metadata must distinguish platform capability from current installation detection: %#v", windows)
+	}
+	if !strings.Contains(windows["update_installation"].(string), "current installation type is not detected") || !strings.Contains(windows["update_installation"].(string), "Windows Installer") {
+		t.Fatalf("installation guidance must not claim the current install is portable: %#v", windows["update_installation"])
+	}
 	command, ok := windows["updater_activation_command_template"].([]string)
 	if !ok || len(command) != 8 || command[0] != helper.Path || command[1] != "update" || command[2] != "activate" || command[7] != "--yes" {
 		t.Fatalf("unexpected Windows activation command template: %#v", windows["updater_activation_command_template"])
@@ -312,7 +323,7 @@ func TestToolRegistration(t *testing.T) {
 
 	wantRead := []string{
 		"project_info", "release_latest", "release_history", "release_notes", "update_check",
-		"trmm_server_info", "trmm_api_get",
+		"trmm_server_info", "trmm_api_get", "trmm_api_compatibility", "trmm_handbook",
 		"trmm_list_clients", "trmm_list_sites", "trmm_list_alerts", "trmm_audit_log",
 		"trmm_pending_actions", "trmm_list_scripts", "trmm_get_script", "trmm_list_tasks",
 		"trmm_list_agents", "trmm_get_agent", "trmm_agent_checks", "trmm_agent_history",
@@ -343,6 +354,335 @@ func TestToolRegistration(t *testing.T) {
 		if a := tools[name].Annotations; a == nil || !a.ReadOnlyHint {
 			t.Errorf("%s should be marked read-only", name)
 		}
+	}
+}
+
+func TestEmbeddedHandbookToolAndResources(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+
+	index := callTool(t, cs, "trmm_handbook", map[string]any{})
+	if !strings.Contains(index, "Tactical RMM handbook") || !strings.Contains(index, "Operating principles") {
+		t.Fatalf("handbook index is incomplete: %s", index)
+	}
+
+	toolMap := callTool(t, cs, "trmm_handbook", map[string]any{"section": "tool-map"})
+	for _, want := range []string{"trmm_get_agent", "trmm_run_command", "Current capability gaps", "does not expose a general-purpose Tactical API client"} {
+		if !strings.Contains(toolMap, want) {
+			t.Fatalf("tool map missing %q: %s", want, toolMap)
+		}
+	}
+
+	if msg := callToolExpectError(t, cs, "trmm_handbook", map[string]any{"section": "../../trmm-mcp.toml"}); !strings.Contains(msg, "unknown handbook section") {
+		t.Fatalf("unexpected invalid-section error: %s", msg)
+	}
+
+	resource, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: handbookIndexURI})
+	if err != nil {
+		t.Fatalf("read handbook index resource: %v", err)
+	}
+	if len(resource.Contents) != 1 || !strings.Contains(resource.Contents[0].Text, "Handbook revision") {
+		t.Fatalf("unexpected handbook resource: %+v", resource)
+	}
+
+	upstreamAPI, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "trmm_handbook", Arguments: map[string]any{"section": "upstream-api"}})
+	if err != nil || upstreamAPI.IsError || len(upstreamAPI.Content) == 0 {
+		t.Fatalf("read upstream API handbook section: result=%+v err=%v", upstreamAPI, err)
+	}
+	if !strings.Contains(upstreamAPI.Content[0].(*mcp.TextContent).Text, "bypass the web UI's 2FA step") {
+		t.Fatalf("upstream API section missing security guidance: %+v", upstreamAPI.Content)
+	}
+
+	upstreamResource, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: handbookUpstreamAPIURI})
+	if err != nil {
+		t.Fatalf("read handbook upstream API resource: %v", err)
+	}
+	if len(upstreamResource.Contents) != 1 || !strings.Contains(upstreamResource.Contents[0].Text, "Swagger and beta API") {
+		t.Fatalf("unexpected upstream API resource: %+v", upstreamResource)
+	}
+
+	toolResource, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: handbookToolMapURI})
+	if err != nil {
+		t.Fatalf("read handbook tool-map resource: %v", err)
+	}
+	if len(toolResource.Contents) != 1 || !strings.Contains(toolResource.Contents[0].Text, "trmm_list_agents") {
+		t.Fatalf("unexpected tool-map resource: %+v", toolResource)
+	}
+}
+
+func TestAPICompatibilityProbe(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+	out := callTool(t, cs, "trmm_api_compatibility", map[string]any{})
+
+	var report compatibilityReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("decode compatibility report: %v\n%s", err, out)
+	}
+	if report.Status != "compatible" {
+		t.Fatalf("status = %q, want compatible:\n%s", report.Status, out)
+	}
+	if report.TacticalVersion != "1.6.1" || report.APIVersion != "1.6.1" {
+		t.Fatalf("version metadata missing: %+v", report)
+	}
+	if report.TRMMVersion == "" || report.HandbookRevision != handbook.Revision {
+		t.Fatalf("build/handbook metadata missing: %+v", report)
+	}
+	if len(report.Probes) != 6 {
+		t.Fatalf("got %d probes, want 6: %+v", len(report.Probes), report.Probes)
+	}
+	for _, probe := range report.Probes {
+		if probe.Status != "ok" {
+			t.Errorf("probe %s failed: %+v", probe.Endpoint, probe)
+		}
+	}
+	if strings.Contains(out, "test-key") || strings.Contains(out, "http://127.0.0.1") {
+		t.Fatalf("compatibility report leaked credentials or API host: %s", out)
+	}
+}
+
+func TestAPICompatibilityDetectsSimulatedDrift(t *testing.T) {
+	mux := http.NewServeMux()
+	writeJSON := func(w http.ResponseWriter, value any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(value)
+	}
+	mux.HandleFunc("GET /core/version/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, "0.0.204")
+	})
+	mux.HandleFunc("GET /core/dashinfo/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"trmm_version": "1.6.1"})
+	})
+	mux.HandleFunc("GET /agents/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{{"agent_id": 123, "hostname": "HOST"}})
+	})
+	mux.HandleFunc("GET /clients/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{{"id": 1, "name": "CLIENT"}})
+	})
+	mux.HandleFunc("GET /clients/sites/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{})
+	})
+	mux.HandleFunc("GET /scripts/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, []map[string]any{})
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+
+	cs := newTestSessionWithBackend(t, backend.URL, false, nil, nil)
+	out := callTool(t, cs, "trmm_api_compatibility", nil)
+	var report compatibilityReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("decode drift report: %v\n%s", err, out)
+	}
+	if report.Status != "potential_drift" {
+		t.Fatalf("status = %q, want potential_drift:\n%s", report.Status, out)
+	}
+	found := false
+	for _, probe := range report.Probes {
+		if probe.Endpoint == "/agents/" {
+			found = probe.Category == "potential_drift" && strings.Contains(probe.Observed, "field \"agent_id\" expected string, observed number")
+		}
+	}
+	if !found {
+		t.Fatalf("agent schema mismatch was not identified: %+v", report.Probes)
+	}
+	if strings.Contains(out, "HOST") || strings.Contains(out, "CLIENT") || strings.Contains(out, "test-key") {
+		t.Fatalf("drift report leaked tenant data or credentials: %s", out)
+	}
+}
+
+func TestCompatibilityShapeAndErrorClassification(t *testing.T) {
+	if _, err := inspectListShape(json.RawMessage(`[{"agent_id":"abc","hostname":"HOST"}]`), map[string]string{"agent_id": "string", "hostname": "string"}); err != nil {
+		t.Fatalf("valid agent list rejected: %v", err)
+	}
+	if _, err := inspectListShape(json.RawMessage(`{"results":[]}`), map[string]string{"agent_id": "string"}); err == nil {
+		t.Fatal("object envelope should not be accepted as an array")
+	}
+	if _, err := inspectListShape(json.RawMessage(`[{"agent_id":42,"hostname":"HOST"}]`), map[string]string{"agent_id": "string"}); err == nil || !strings.Contains(err.Error(), "observed number") {
+		t.Fatalf("changed field type not detected: %v", err)
+	}
+	if got := aggregateCompatibilityStatus([]compatibilityProbeResult{{Category: "auth_or_permission"}, {Category: "potential_drift"}}, "1.6.1"); got != "auth_or_permission" {
+		t.Fatalf("authentication failure must not be misreported as drift: %s", got)
+	}
+	if got := aggregateCompatibilityStatus([]compatibilityProbeResult{{Category: "potential_drift"}}, "1.6.1"); got != "potential_drift" {
+		t.Fatalf("schema mismatch should be reported as potential drift: %s", got)
+	}
+}
+
+func TestCompatibilityProbeErrorSanitization(t *testing.T) {
+	tests := []struct {
+		name       string
+		apiErr     *trmm.APIError
+		wantStatus string
+	}{
+		{name: "auth", apiErr: &trmm.APIError{Method: "GET", Path: "/agents/", Status: http.StatusUnauthorized, Message: "secret token rejected", Body: "secret-token"}, wantStatus: "auth_or_permission"},
+		{name: "forbidden", apiErr: &trmm.APIError{Method: "GET", Path: "/agents/", Status: http.StatusForbidden}, wantStatus: "auth_or_permission"},
+		{name: "missing route", apiErr: &trmm.APIError{Method: "GET", Path: "/agents/", Status: http.StatusNotFound}, wantStatus: "potential_drift"},
+		{name: "server failure", apiErr: &trmm.APIError{Method: "GET", Path: "/agents/", Status: http.StatusServiceUnavailable}, wantStatus: "unavailable"},
+		{name: "wrong host", apiErr: &trmm.APIError{Method: "GET", Path: "/agents/", Status: http.StatusOK, Message: "the server answered with HTML instead of JSON"}, wantStatus: "wrong_api_base"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			probe := failedCompatibilityProbe("/agents/", "JSON array", tt.apiErr)
+			if probe.Category != tt.wantStatus {
+				t.Fatalf("category = %q, want %q", probe.Category, tt.wantStatus)
+			}
+			encoded, err := json.Marshal(probe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(encoded), "secret") || (tt.apiErr.Message != "" && strings.Contains(string(encoded), tt.apiErr.Message)) {
+				t.Fatalf("diagnostic leaked error detail: %s", encoded)
+			}
+		})
+	}
+}
+
+func TestTacticalMCPInitializationContract(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+	init := cs.InitializeResult()
+	if init == nil {
+		t.Fatal("MCP initialize result is nil")
+	}
+	if init.Instructions == "" {
+		t.Fatal("MCP initialize instructions are empty")
+	}
+	for _, want := range []string{"tactical_rmm_guide", "trmm_handbook", "trmm_server_info", "trmm_api_compatibility"} {
+		if !strings.Contains(init.Instructions, want) {
+			t.Errorf("initialize instructions missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"go.mod", "go:embed", "Go modules", "internal/server", "source tree", "repository files", "test fixtures"} {
+		if strings.Contains(strings.ToLower(init.Instructions), strings.ToLower(forbidden)) {
+			t.Errorf("initialize instructions expose implementation detail %q", forbidden)
+		}
+	}
+	if init.Capabilities == nil || init.Capabilities.Tools == nil || init.Capabilities.Resources == nil || init.Capabilities.Prompts == nil {
+		t.Fatalf("server must advertise tools, resources and prompts: %+v", init.Capabilities)
+	}
+
+	tools := listToolNames(t, cs)
+	for _, name := range []string{"trmm_handbook", "trmm_server_info", "trmm_api_compatibility"} {
+		if _, ok := tools[name]; !ok {
+			t.Errorf("tool discovery missing %q", name)
+		}
+	}
+
+	prompts, err := cs.ListPrompts(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list prompts: %v", err)
+	}
+	foundPrompt := false
+	for _, prompt := range prompts.Prompts {
+		if prompt.Name == tacticalGuidePromptName {
+			foundPrompt = true
+		}
+	}
+	if !foundPrompt {
+		t.Fatal("prompt discovery did not return tactical_rmm_guide")
+	}
+
+	resources, err := cs.ListResources(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list resources: %v", err)
+	}
+	foundIndex, foundToolMap, foundUpstream := false, false, false
+	for _, resource := range resources.Resources {
+		switch resource.URI {
+		case handbookIndexURI:
+			foundIndex = true
+		case handbookToolMapURI:
+			foundToolMap = true
+		case handbookUpstreamAPIURI:
+			foundUpstream = true
+		}
+	}
+	if !foundIndex || !foundToolMap || !foundUpstream {
+		t.Fatalf("handbook resource discovery incomplete: index=%v tool-map=%v upstream-api=%v", foundIndex, foundToolMap, foundUpstream)
+	}
+}
+
+func TestEmbeddedHandbookContainsNoBuildInternals(t *testing.T) {
+	for _, section := range []string{"index", "tool-map", "upstream-api"} {
+		content, err := handbook.Read(section)
+		if err != nil {
+			t.Fatalf("read handbook section %q: %v", section, err)
+		}
+		lower := strings.ToLower(content)
+		for _, forbidden := range []string{"go.mod", "go:embed", "go modules", "golang", "internal/server", "source tree", "source inspection", "repository files", "test fixtures", "fixture-based", "go build", "go test"} {
+			if strings.Contains(lower, strings.ToLower(forbidden)) {
+				t.Errorf("embedded handbook section %q contains implementation detail %q", section, forbidden)
+			}
+		}
+	}
+}
+func TestTacticalGuidePrompt(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+
+	found := false
+	for prompt, err := range cs.Prompts(context.Background(), nil) {
+		if err != nil {
+			t.Fatalf("list prompts: %v", err)
+		}
+		if prompt.Name == tacticalGuidePromptName {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("Tactical guide prompt was not registered")
+	}
+
+	result, err := cs.GetPrompt(context.Background(), &mcp.GetPromptParams{
+		Name: tacticalGuidePromptName,
+		Arguments: map[string]string{
+			"task":   "Inspect disk capacity and explain risks",
+			"target": "KUSANAGI",
+			"depth":  "thorough",
+		},
+	})
+	if err != nil {
+		t.Fatalf("get Tactical guide prompt: %v", err)
+	}
+	if len(result.Messages) != 1 {
+		t.Fatalf("expected one prompt message, got %d", len(result.Messages))
+	}
+	text, ok := result.Messages[0].Content.(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected text prompt content, got %T", result.Messages[0].Content)
+	}
+	for _, want := range []string{
+		"Inspect disk capacity and explain risks",
+		"Requested target: \"KUSANAGI\"",
+		"trmm_server_info",
+		"trmm_get_agent",
+		"AGENT INVENTORY RESPONSE CONTRACT",
+		"Identity and status; Hardware; Storage; Network; Session and freshness; Monitoring and maintenance",
+		"Never present example values or previously observed data as current live facts",
+		"Do not use handbook examples, prior observations or remembered machine details",
+		"does not currently provide script-library create/update/delete tools",
+		"report the sanitized findings to the trmm-mcp project maintainer",
+		"Officially documented examples not yet exposed as trmm-mcp tools",
+		"Use project_info, release_latest, release_history, release_notes and update_check",
+		"Do not claim a fix is present without release/build evidence",
+		"prepare a concise copy-ready issue report",
+		"Perform relevant cross-checks",
+	} {
+		if !strings.Contains(text.Text, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"go.mod", "go:embed", "Go modules", "Golang", "internal/server", "source tree", "repository", "test fixtures", "go build", "go test"} {
+		if strings.Contains(strings.ToLower(text.Text), strings.ToLower(forbidden)) {
+			t.Errorf("AI-facing prompt exposes implementation detail %q", forbidden)
+		}
+	}
+	if strings.Contains(text.Text, "%!s(MISSING)") {
+		t.Fatalf("prompt contains a formatting error: %s", text.Text)
+	}
+
+	if _, err := cs.GetPrompt(context.Background(), &mcp.GetPromptParams{
+		Name:      tacticalGuidePromptName,
+		Arguments: map[string]string{"depth": "reckless"},
+	}); err == nil {
+		t.Fatal("invalid depth should be rejected")
 	}
 }
 
@@ -513,6 +853,17 @@ func TestStandaloneServerOnlyExposesProjectAndReleaseTools(t *testing.T) {
 	if _, ok := tools["trmm_list_agents"]; ok {
 		t.Fatal("standalone server must not register Tactical tools")
 	}
+	if _, ok := tools["trmm_handbook"]; ok {
+		t.Fatal("standalone server must not register Tactical handbook tools")
+	}
+	for prompt, err := range cs.Prompts(context.Background(), nil) {
+		if err != nil {
+			t.Fatalf("list standalone prompts: %v", err)
+		}
+		if prompt.Name == tacticalGuidePromptName {
+			t.Fatal("standalone server must not register Tactical prompts")
+		}
+	}
 	out := callTool(t, cs, "project_info", map[string]any{})
 	if !strings.Contains(out, "Agent Systems Bridge") {
 		t.Fatalf("project_info response: %s", out)
@@ -526,7 +877,7 @@ func TestReleaseToolsAndUpdateCheck(t *testing.T) {
 
 	releaseList := []releases.Release{
 		{TagName: "v0.1.0-rc.2", Name: "Candidate 2", Body: "RC fixes", Prerelease: true, HTMLURL: "https://example.test/rc2"},
-		{TagName: "v0.1.0", Name: "Stable", Body: "Stable notes", HTMLURL: "https://example.test/stable"},
+		{TagName: "v0.1.0", Name: "Stable", Body: "Stable notes\n\nFixed: Tactical RMM API compatibility for agent inventory field types.", HTMLURL: "https://example.test/stable"},
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -552,7 +903,7 @@ func TestReleaseToolsAndUpdateCheck(t *testing.T) {
 		t.Fatalf("release_history channel filter failed: %s", history)
 	}
 	notes := callTool(t, cs, "release_notes", map[string]any{"version": "0.1.0"})
-	if !strings.Contains(notes, "Stable notes") {
+	if !strings.Contains(notes, "Stable notes") || !strings.Contains(notes, "Tactical RMM API compatibility for agent inventory field types") {
 		t.Fatalf("release_notes returned unexpected result: %s", notes)
 	}
 	check := callTool(t, cs, "update_check", map[string]any{"channel": "stable"})
@@ -571,6 +922,12 @@ func TestReleaseToolsAndUpdateCheck(t *testing.T) {
 	}
 	if checkInfo["updater_package_managed_update_guidance"] == nil {
 		t.Fatalf("update_check missing package-manager guidance: %s", check)
+	}
+	if checkInfo["updater_activation_platform_capability_only"] != true || checkInfo["updater_activation_current_installation_detected"] != false {
+		t.Fatalf("update_check must distinguish platform support from current installation detection: %s", check)
+	}
+	if checkInfo["updater_activation_current_installation_supported"] != nil {
+		t.Fatalf("update_check must report current-install activation support as unknown: %s", check)
 	}
 	if !strings.Contains(check, "\"update_available\": true") || !strings.Contains(check, "\"latest_version\": \"0.1.0\"") {
 		t.Fatalf("update_check failed to identify newer stable version: %s", check)

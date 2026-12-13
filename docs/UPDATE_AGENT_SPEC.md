@@ -175,7 +175,10 @@ The default MCP server tool set remains read-only. Its `project_info` and
 `update_check` results report embedded update CLI availability, exact `plan`/`stage` argument
 arrays, platform-scoped activation support, the Windows portable activation
 command template, explicit-approval and stopped-server requirements, rollback
-guarantees, and native package-manager guidance. Staging and activation remain
+guarantees, and native package-manager guidance. Platform support must not be
+presented as proof of the current executable's installation type. The current
+MCP release check does not identify MSI ownership, so it reports current-install
+activation support as unknown and directs MSI users to Windows Installer. Staging and activation remain
 separate CLI operations; they are not exposed as mutating MCP tools.
 Agents should present the stage command for explicit user approval and must
 not infer approval from the read-only check. The update CLI receives its

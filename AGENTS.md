@@ -7,6 +7,7 @@
 - The project is not affiliated with, endorsed by, or an official product of Tactical RMM.
 - The current Tactical RMM API integration is the first adapter/use case, not the product identity.
 - Read `README.md` for user-facing behaviour and setup, and `docs/PROJECT_VISION.md` for product principles, architecture boundaries and roadmap.
+- Read `docs/TACTICAL_AI_HANDBOOK_SPEC.md` before changing Tactical RMM guidance, MCP prompts/resources, API compatibility checks, diagnostics or script/automation workflows.
 - Read `docs/CLIENT_INSTALLER_SPEC.md` before changing or implementing AI-client detection, registration, or removal.
 - Read `docs/SECURITY_AUDIT.md` before security-sensitive work or changes to the HTTP/API boundary.
 - Read `docs/RELEASING.md` before changing versions, changelog entries, build metadata, packaging, tags, or release workflows.

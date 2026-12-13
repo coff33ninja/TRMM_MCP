@@ -23,7 +23,9 @@ Start with project_info to identify the product and current build. Use release_l
 
 const tacticalInstructions = `The Tactical RMM API is an optional integration adapter. Agent references: tools accept either the 43-character agent_id or hostname. If a hostname exists in more than one client/site, retry with the agent_id.
 
-Use trmm_server_info or trmm_list_agents to inspect the connected Tactical RMM instance. Prefer specific read tools over trmm_api_get.
+A reusable MCP prompt named tactical_rmm_guide is available for guided operations. Use it when the user requests Tactical RMM investigation or administration; its task, target and depth arguments are client-independent, although each AI client may present prompts differently. If the client does not expose MCP prompts, follow these server instructions and consult the handbook directly.
+
+Before operational work, read trmm_handbook section=index and section=tool-map. When evaluating an API capability not yet exposed by this binary, also read section=upstream-api. This offline handbook explains the tools, API operations, permission boundaries, documented upstream capabilities, known adapter gaps and safe workflows. Then use trmm_server_info to identify the live Tactical instance and this trmm-mcp build. Discover targets with trmm_list_agents and inspect a selected target with trmm_get_agent. If a supported API operation fails with a possible contract issue, use trmm_api_compatibility to gather sanitized evidence before reporting drift. Prefer specific read tools over trmm_api_get. Never treat handbook examples or prior observations as live instance data.
 
 Write tools act on real machines: commands and scripts execute code, reboots can disconnect users, and service actions can stop production services. Confirm target and action before destructive or multi-agent operations. Every write is recorded in Tactical's audit log under the API-key owner.`
 
@@ -62,6 +64,9 @@ func NewWithReleaseClient(cfg config.Config, api *trmm.Client, log *slog.Logger,
 	s.registerReleaseTools(srv)
 	if api != nil {
 		s.registerInfoTools(srv)
+		s.registerCompatibilityTools(srv)
+		s.registerHandbookTools(srv)
+		registerTacticalPrompts(srv)
 		s.registerFleetTools(srv)
 		s.registerAgentTools(srv)
 		if cfg.Tactical.AllowWrite {

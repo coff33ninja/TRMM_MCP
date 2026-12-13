@@ -56,8 +56,8 @@ func embeddedUpdaterActivationInfoForOS(helper embeddedUpdater, goos string) map
 	installation := scope
 	var command []string
 	if supported {
-		scope = "Windows portable EXE only; MSI-managed and standard Program Files installations are rejected"
-		installation = "Windows portable EXE activation is supported by the embedded update CLI after explicit approval; MSI-managed and standard Program Files installations are excluded. Stop the server first. Use native installers for MSI, DEB, RPM, PKG and Flatpak packages."
+		scope = "Platform capability: Windows portable EXE only; MSI-managed and standard Program Files installations are rejected"
+		installation = "The current installation type is not detected by this release check. Explicitly approved activation is available only for portable Windows EXE installations. If this instance was installed through MSI, update it with Windows Installer. Use native installers or package managers for MSI, DEB, RPM, PKG and Flatpak packages."
 		command = []string{"<trmm_mcp_executable_path>", "update", "activate", "--stage-dir", "<staging_dir>", "--install", "<portable_exe_path>", "--yes"}
 		if helper.Available {
 			command[0] = helper.Path
@@ -68,6 +68,9 @@ func embeddedUpdaterActivationInfoForOS(helper embeddedUpdater, goos string) map
 		"updater_installation_supported":                    supported,
 		"updater_activation_platform":                       goos,
 		"updater_activation_supported":                      supported,
+		"updater_activation_platform_capability_only":       true,
+		"updater_activation_current_installation_detected":  false,
+		"updater_activation_current_installation_supported": nil,
 		"updater_activation_scope":                          scope,
 		"updater_activation_executable_available":           helper.Available,
 		"updater_activation_command_template":               command,
@@ -104,7 +107,7 @@ func (s *Server) registerReleaseTools(srv *mcp.Server) {
 	addReadTool(srv, "release_latest", "Read the latest published project release for the stable or prerelease channel from the official GitHub repository. Returns release notes and, when published, the validated machine-readable artifact manifest. Read-only; requires outbound GitHub API access.", s.toolReleaseLatest)
 	addReadTool(srv, "release_history", "Read a bounded history of published project releases. Supports all, stable or prerelease channels. Read-only; requires outbound GitHub API access.", s.toolReleaseHistory)
 	addReadTool(srv, "release_notes", "Read the exact release notes for a published semantic version or tag. Read-only; requires outbound GitHub API access.", s.toolReleaseNotes)
-	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports embedded updater availability, plan/stage commands and whether explicitly approved Windows portable EXE activation is supported. This MCP tool is read-only; package-managed installations must use their native installer.", s.toolUpdateCheck)
+	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports embedded updater availability, plan/stage commands and platform-level Windows portable EXE activation capability. It does not detect whether the current executable is MSI-managed; current-install activation support is therefore reported as unknown. This MCP tool is read-only; package-managed installations must use their native installer.", s.toolUpdateCheck)
 }
 func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ projectInfoInput) (*mcp.CallToolResult, any, error) {
 	helper := embeddedUpdaterInfo()

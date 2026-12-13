@@ -345,6 +345,17 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [ ] Keep credentials in local secret storage and never return them to agents.
 - [ ] Add schema validation, endpoint restrictions, rate limits and contract tests.
 
+### Phase H: Tactical AI handbook and guided operations
+
+- [x] Define the embedded handbook, guided MCP prompt, compatibility feedback loop and safe automation requirements in `docs/TACTICAL_AI_HANDBOOK_SPEC.md`.
+- [x] Inventory current Tactical API tools and map them to task-oriented AI workflows.
+- [x] Embed curated, versioned Tactical documentation and expose read-only handbook tool/resources.
+- [x] Expose a discoverable MCP prompt that guides discovery-first, evidence-led operations.
+- [x] Add safe API compatibility probes, drift classification and sanitized maintainer-report guidance.
+- [x] Connect compatibility findings to release notes and update intelligence through existing read-only release tools.
+- [x] Validate the compatibility probes, handbook resource and prompt against one real read-only Tactical instance over MCP stdio.
+- [ ] Validate slash-command discovery in OpenCode and verify prompt/handbook behaviour in at least one additional MCP client.
+
 ## 9. Scope control and decisions still open
 
 The following decisions require evidence or maintainer approval before

@@ -83,6 +83,33 @@ func TestLiveInstance(t *testing.T) {
 		t.Errorf("server info reported a warning:\n%s", info)
 	}
 
+	compatibility := call("trmm_api_compatibility", nil)
+	t.Logf("API compatibility:\n%s", compatibility)
+
+	prompt, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{
+		Name: tacticalGuidePromptName,
+		Arguments: map[string]string{
+			"task":   "Inspect the live instance and explain current health",
+			"target": "KUSANAGI",
+			"depth":  "brief",
+		},
+	})
+	if err != nil {
+		t.Fatalf("get Tactical guide prompt from live stdio server: %v", err)
+	}
+	if len(prompt.Messages) != 1 {
+		t.Fatalf("live Tactical guide prompt returned %d messages", len(prompt.Messages))
+	}
+	promptText, ok := prompt.Messages[0].Content.(*mcp.TextContent)
+	if !ok || !strings.Contains(promptText.Text, "KUSANAGI") || !strings.Contains(promptText.Text, "UPSTREAM API REFERENCE") {
+		t.Fatalf("live Tactical guide prompt is incomplete: %+v", prompt.Messages)
+	}
+
+	handbook, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: handbookUpstreamAPIURI})
+	if err != nil || len(handbook.Contents) != 1 || !strings.Contains(handbook.Contents[0].Text, "Swagger and beta API") {
+		t.Fatalf("read embedded upstream API resource from live stdio server: result=%+v err=%v", handbook, err)
+	}
+
 	agents := call("trmm_list_agents", map[string]any{"limit": 5})
 	t.Logf("agents:\n%s", agents)
 	if strings.Contains(agents, "no agent") || strings.TrimSpace(agents) == "" {

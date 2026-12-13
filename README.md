@@ -8,7 +8,7 @@ The current implementation's first integration is the Tactical RMM API. That is 
 
 The core MCP server is one standalone Go binary, one config file, and stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run it. Optional AI-client setup remains a separate helper binary; signed-update staging is embedded in the core executable.
 
-See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
+See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The [Tactical AI handbook and guided operations](docs/TACTICAL_AI_HANDBOOK_SPEC.md) defines embedded AI guidance, discoverable MCP prompts, API compatibility reporting and safe automation workflows. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
 
 ## Standalone project and release mode
 
@@ -249,6 +249,8 @@ the exact `checksums.txt` asset. The latest published development release includ
 | Tool | What it does |
 | --- | --- |
 | `trmm_server_info` | Version, client/site/agent/script counts, write status |
+| `trmm_handbook` | Offline embedded Tactical RMM handbook and current tool/API map |
+| `trmm_api_compatibility` | Safe read-only API/version/response-shape probes with sanitized drift reporting |
 | `trmm_list_agents` | Agents with status, client, site, OS, last seen, failing checks, pending actions |
 | `trmm_get_agent` | Hardware, disks, IPs, uptime, checks, policy summary for one agent |
 | `trmm_agent_checks` | Checks and their latest result, failing first |
@@ -267,6 +269,20 @@ the exact `checksums.txt` asset. The latest published development release includ
 | `trmm_get_script` | One script including its body |
 | `trmm_list_tasks` | Automated tasks (scheduled scripts/commands) |
 | `trmm_api_get` | Escape hatch: any GET path not covered above |
+
+### Guided AI operations
+
+The Tactical adapter exposes the reusable MCP prompt `tactical_rmm_guide`. It accepts an optional task, target hostname/agent ID and depth (`brief`, `standard` or `thorough`). It includes the embedded handbook and guides the AI through live discovery, focused inspection, safe script planning, approval boundaries and sanitized API-drift reporting.
+
+In any MCP client that supports server prompts, select tactical_rmm_guide and provide its task, target and depth arguments. For example, OpenCode may expose a server prompt as a slash command when the MCP server is named trmm-mcp:
+
+```text
+/trmm-mcp:tactical_rmm_guide "Retrieve live Tactical RMM data. Do not search the repository or use test fixtures." KUSANAGI thorough
+```
+
+This is a live-agent inspection recipe, not a saved snapshot. The prompt directs the AI to call trmm_get_agent for the supplied hostname and report only returned identity, hardware, storage, network, session and monitoring fields. Replace KUSANAGI with any authorized hostname or agent ID. Missing fields must be reported as unavailable, not guessed or converted to zero.
+
+Other MCP clients may present the same server prompt through a prompt picker or another client-specific interface. The prompt itself is not tied to OpenCode.
 
 ### Actions (present only when `allow_write = true`)
 
