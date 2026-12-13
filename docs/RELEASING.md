@@ -197,7 +197,7 @@ Installer tests run only on disposable GitHub-hosted runners. They must not
 install packages onto a developer workstation or the user's KUSANAGI machine.
 
 - **Windows MSI:** `scripts/test-msi-lifecycle.ps1` builds two package versions,
-  installs the first into the default per-user directory, major-upgrades to the
+  installs the first into the default per-user directory, verifies Windows Installer registration, major-upgrades to the
   second, deletes the updater executable to exercise MSI repair, and uninstalls.
 - **Linux DEB/RPM:** `scripts/test-linux-package-lifecycle.sh` uses `dpkg` and
   `rpm` to install, upgrade and remove each package on Ubuntu.

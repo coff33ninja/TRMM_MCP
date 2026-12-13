@@ -71,6 +71,7 @@ func updaterActivationInfoForOS(helper updaterHelper, goos string) map[string]an
 	return map[string]any{
 		"update_installation":                               installation,
 		"updater_installation_supported":                    supported,
+		"updater_activation_platform":                       goos,
 		"updater_activation_supported":                      supported,
 		"updater_activation_scope":                          scope,
 		"updater_activation_helper_available":               helper.Available,

@@ -252,7 +252,7 @@ func TestProjectInfoIdentifiesIndependentProduct(t *testing.T) {
 func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
 	helper := updaterHelper{Name: "trmm-mcp-update.exe", Available: true, Path: `C:\Tools\trmm-mcp-update.exe`}
 	windows := updaterActivationInfoForOS(helper, "windows")
-	if windows["updater_activation_supported"] != true || windows["updater_installation_supported"] != true {
+	if windows["updater_activation_platform"] != "windows" || windows["updater_activation_supported"] != true || windows["updater_installation_supported"] != true {
 		t.Fatalf("Windows portable activation should be supported: %#v", windows)
 	}
 	if windows["updater_activation_requires_explicit_approval"] != true || windows["updater_activation_requires_server_stopped"] != true {
@@ -276,6 +276,11 @@ func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
 	if !commandOK || linuxCommand != nil || !strings.Contains(linux["updater_activation_scope"].(string), "not supported") {
 		t.Fatalf("Linux activation scope/command is misleading: %#v", linux)
 	}
+	darwin := updaterActivationInfoForOS(helper, "darwin")
+	darwinCommand, darwinCommandOK := darwin["updater_activation_command_template"].([]string)
+	if darwin["updater_activation_platform"] != "darwin" || darwin["updater_activation_supported"] != false || !darwinCommandOK || darwinCommand != nil {
+		t.Fatalf("macOS portable activation must remain unsupported: %#v", darwin)
+	}
 	if linux["mcp_update_check_read_only"] != true {
 		t.Fatalf("MCP update check must remain read-only: %#v", linux)
 	}
@@ -287,6 +292,9 @@ func TestProjectInfoReportsUpdaterActivation(t *testing.T) {
 	var info map[string]any
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
 		t.Fatalf("decode project_info: %v\n%s", err, out)
+	}
+	if _, ok := info["updater_activation_platform"].(string); !ok {
+		t.Fatalf("project_info missing activation platform: %s", out)
 	}
 	if _, ok := info["updater_activation_supported"].(bool); !ok {
 		t.Fatalf("project_info missing platform-scoped activation support: %s", out)
@@ -554,6 +562,9 @@ func TestReleaseToolsAndUpdateCheck(t *testing.T) {
 	}
 	if checkInfo["mcp_update_check_read_only"] != true {
 		t.Fatalf("update_check must remain read-only: %s", check)
+	}
+	if _, ok := checkInfo["updater_activation_platform"].(string); !ok {
+		t.Fatalf("update_check missing activation platform: %s", check)
 	}
 	if _, ok := checkInfo["updater_activation_supported"].(bool); !ok {
 		t.Fatalf("update_check missing activation capability: %s", check)

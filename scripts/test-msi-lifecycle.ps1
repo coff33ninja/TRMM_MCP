@@ -29,6 +29,17 @@ try {
 
     # Exercise the documented default per-user path. Do not override INSTALLFOLDER:
     # this catches packaging regressions hidden by a custom test destination.
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $summary = $installer.SummaryInformation($packages[0], 0)
+    if ([int]$summary.Property(15) -ne 10) { throw 'MSI summary does not mark a per-user installation (WordCount 2|8).' }
+    $database = $installer.OpenDatabase($packages[0], 0)
+    $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''UpgradeCode''')
+    $view.Execute()
+    $row = $view.Fetch()
+    if (-not $row) { throw 'MSI package is missing its UpgradeCode property.' }
+    $upgradeCode = $row.StringData(1)
+    $view.Close()
+
     $installArgs = @('/i', $packages[0], '/qn', '/norestart')
     $p = Start-Process msiexec.exe -ArgumentList $installArgs -Wait -PassThru
     if ($p.ExitCode -notin @(0, 3010)) { throw "Initial per-user MSI install failed: $($p.ExitCode)" }
@@ -38,12 +49,9 @@ try {
     if (-not (Test-Path (Join-Path $installDir 'README.md'))) { throw 'MSI did not install its documentation payload.' }
     $v = (& $serverPath -version | Out-String).Trim()
     if ($v -notmatch 'trmm-mcp 0\.1\.0') { throw "Unexpected initial installed version: $v" }
-
-    $uninstallRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
-    $registration = Get-ItemProperty "$uninstallRoot\*" -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'trmm-mcp' } | Select-Object -First 1
-    if (-not $registration) { throw 'Per-user MSI uninstall registration was not written to HKCU.' }
-    $machineRegistration = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'trmm-mcp' } | Select-Object -First 1
-    if ($machineRegistration) { throw 'Per-user MSI unexpectedly registered as a machine-wide installation.' }
+    $products = @($installer.RelatedProducts($upgradeCode))
+    if ($products.Count -ne 1) { throw "Expected one registered per-user MSI product, found $($products.Count)." }
+    if ($installer.ProductInfo($products[0], 'ProductName') -cne 'trmm-mcp') { throw 'Windows Installer registered an unexpected product name.' }
 
     # Upgrade without INSTALLFOLDER to prove Windows Installer remembers the
     # original per-user destination instead of silently moving the product.
@@ -53,6 +61,8 @@ try {
     $v = (& $serverPath -version | Out-String).Trim()
     if ($v -notmatch 'trmm-mcp 0\.1\.1') { throw "Upgrade did not replace the server binary at the original install path: $v" }
     if (-not (Test-Path $updaterPath)) { throw 'Updater helper disappeared during upgrade.' }
+    $products = @($installer.RelatedProducts($upgradeCode))
+    if ($products.Count -ne 1) { throw "Major upgrade left an unexpected number of registered products: $($products.Count)." }
 
     Remove-Item $updaterPath -Force
     if (Test-Path $updaterPath) { throw 'Could not remove updater to exercise repair.' }
@@ -68,9 +78,8 @@ try {
     if ($p.ExitCode -notin @(0, 3010)) { throw "MSI uninstall failed: $($p.ExitCode)" }
     if (Test-Path $serverPath) { throw 'Server executable remains after uninstall.' }
     if (Test-Path $updaterPath) { throw 'Updater executable remains after uninstall.' }
-    $remainingRegistration = Get-ItemProperty "$uninstallRoot\*" -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'trmm-mcp' } | Select-Object -First 1
-    if ($remainingRegistration) { throw 'Per-user MSI uninstall registration remains after uninstall.' }
-    Write-Host "MSI lifecycle passed: default per-user install at $installDir, remembered-path major upgrade, repair, and uninstall."
+    if (@($installer.RelatedProducts($upgradeCode)).Count -ne 0) { throw 'Windows Installer still reports the product as installed after uninstall.' }
+    Write-Host "MSI lifecycle passed: default per-user install at $installDir, Windows Installer registration, remembered-path major upgrade, repair, and uninstall."
 }
 finally {
     Remove-Item Env:PACKAGE_ARCH,Env:PACKAGE_VERSION,Env:BINARY_PATH,Env:UPDATER_PATH -ErrorAction SilentlyContinue
