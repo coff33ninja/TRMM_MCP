@@ -19,7 +19,7 @@ import (
 
 const instructions = `You are connected to the independent Agent Systems Bridge MCP server (currently distributed as trmm-mcp). It is not affiliated with Tactical RMM.
 
-Start with project_info to identify the product and current build. Use release_latest, release_history, release_notes and update_check to inspect upstream release information. These tools are read-only: they never install updates.`
+Start with project_info to identify the product and current build. Use release_latest, release_history, release_notes and update_check to inspect upstream release information. These MCP tools are read-only and never install updates. The companion updater CLI has separate explicitly approved activation for Windows portable EXE installs; MSI, DEB, RPM, PKG and Flatpak installations use their native installer or package manager.`
 
 const tacticalInstructions = `The Tactical RMM API is an optional integration adapter. Agent references: tools accept either the 43-character agent_id or hostname. If a hostname exists in more than one client/site, retry with the agent_id.
 

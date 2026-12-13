@@ -167,13 +167,16 @@ Keep the MCP server and updater helper separated by capability:
 | MCP `update_check` | release metadata | none | none |
 | updater CLI `check` / `plan` | signed manifest and platform metadata | none | none |
 | updater CLI `stage` | verified artifact | staging files only | explicit `--yes` |
-| future `update_apply` | staged artifact and current binary | executable/package state | explicit |
-| future `update_rollback` | transaction record and backup | executable/package state | explicit |
+| updater CLI `activate` | verified stage and portable Windows EXE | target executable plus rollback copy | explicit `--yes` |
+| future MCP `update_apply` | staged artifact and current binary | executable/package state | explicit |
+| future MCP `update_rollback` | transaction record and backup | executable/package state | explicit |
 
-The default MCP server tool set remains read-only. Its `update_check` result
-reports whether the companion helper is present and, when available, returns
-the exact argument arrays for `plan` and `stage`. The staging helper is a
-separate executable and is not currently exposed as a mutating MCP tool.
+The default MCP server tool set remains read-only. Its `project_info` and
+`update_check` results report helper availability, exact `plan`/`stage` argument
+arrays, platform-scoped activation support, the Windows portable activation
+command template, explicit-approval and stopped-server requirements, rollback
+guarantees, and native package-manager guidance. Staging and activation remain
+separate CLI operations; they are not exposed as mutating MCP tools.
 Agents should present the stage command for explicit user approval and must
 not infer approval from the read-only check. The helper receives its
 read-only GitHub token through the configured environment variable; tokens

@@ -51,6 +51,40 @@ func updaterHelperInfo() updaterHelper {
 	return updaterHelper{Name: name, Available: ok, Path: path}
 }
 
+func updaterActivationInfo(helper updaterHelper) map[string]any {
+	return updaterActivationInfoForOS(helper, runtime.GOOS)
+}
+
+func updaterActivationInfoForOS(helper updaterHelper, goos string) map[string]any {
+	supported := goos == "windows"
+	scope := "portable binary activation is not supported on this operating system; use the native installer or package manager"
+	installation := scope
+	var command []string
+	if supported {
+		scope = "Windows portable EXE only; MSI-managed and standard Program Files installations are rejected"
+		installation = "Windows portable EXE activation is supported by the companion updater after explicit approval; MSI-managed and standard Program Files installations are excluded. Stop the server first. Use native installers for MSI, DEB, RPM, PKG and Flatpak packages."
+		command = []string{"<updater_helper_path>", "activate", "--stage-dir", "<staging_dir>", "--install", "<portable_exe_path>", "--yes"}
+		if helper.Available {
+			command[0] = helper.Path
+		}
+	}
+	return map[string]any{
+		"update_installation":                               installation,
+		"updater_installation_supported":                    supported,
+		"updater_activation_supported":                      supported,
+		"updater_activation_scope":                          scope,
+		"updater_activation_helper_available":               helper.Available,
+		"updater_activation_command_template":               command,
+		"updater_activation_requires_explicit_approval":     supported,
+		"updater_activation_requires_server_stopped":        supported,
+		"updater_activation_reverifies_signature":           supported,
+		"updater_activation_retains_rollback":               supported,
+		"updater_activation_msi_managed_installs_supported": false,
+		"updater_activation_program_files_supported":        false,
+		"updater_package_managed_update_guidance":           "Use the native installer or package manager for MSI, DEB, RPM, PKG and Flatpak. Portable activation rejects MSI-managed installations.",
+		"mcp_update_check_read_only":                        true,
+	}
+}
 func resolveUpdaterHelper(candidate, goos string) (string, bool) {
 	if candidate == "" || !filepath.IsAbs(candidate) {
 		return "", false
@@ -74,10 +108,14 @@ func (s *Server) registerReleaseTools(srv *mcp.Server) {
 	addReadTool(srv, "release_latest", "Read the latest published project release for the stable or prerelease channel from the official GitHub repository. Returns release notes and, when published, the validated machine-readable artifact manifest. Read-only; requires outbound GitHub API access.", s.toolReleaseLatest)
 	addReadTool(srv, "release_history", "Read a bounded history of published project releases. Supports all, stable or prerelease channels. Read-only; requires outbound GitHub API access.", s.toolReleaseHistory)
 	addReadTool(srv, "release_notes", "Read the exact release notes for a published semantic version or tag. Read-only; requires outbound GitHub API access.", s.toolReleaseNotes)
-	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Also reports whether the companion signed updater helper is available and the commands to plan or stage an update. This tool itself is read-only; staging requires the separate helper and explicit approval.", s.toolUpdateCheck)
+	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports helper availability, plan/stage commands and whether the companion updater supports explicitly approved Windows portable EXE activation. This MCP tool is read-only; package-managed installations must use their native installer.", s.toolUpdateCheck)
 }
 func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ projectInfoInput) (*mcp.CallToolResult, any, error) {
-	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "update_installation": "not supported; the companion updater can verify and stage portable binaries after explicit approval, but does not install or replace the running server", "updater_helper": updaterHelperInfo()}
+	helper := updaterHelperInfo()
+	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "updater_helper": helper}
+	for key, value := range updaterActivationInfo(helper) {
+		info[key] = value
+	}
 	return s.jsonResponse(info)
 }
 func selectLatestRelease(rs []releases.Release, channel string) *releases.Release {
@@ -210,9 +248,11 @@ func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in
 		"companion_updater":                        helper,
 		"updater_plan_command":                     planCommand,
 		"updater_stage_command":                    stageCommand,
-		"signature_verification":                   "The MCP check is metadata-only. The companion updater verifies the Sigstore manifest before staging.",
+		"signature_verification":                   "The MCP check is metadata-only. The companion updater verifies the Sigstore manifest before staging and re-verifies it before Windows portable activation.",
 		"updater_stage_requires_explicit_approval": true,
-		"updater_installation_supported":           false,
+	}
+	for key, value := range updaterActivationInfo(helper) {
+		result[key] = value
 	}
 	cmp, compareErr := releases.CompareVersions(version.Version, latest.TagName)
 	if compareErr != nil {

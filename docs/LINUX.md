@@ -1,0 +1,71 @@
+# Linux packages
+
+The project publishes native DEB and RPM packages for AMD64 and ARM64. Each package installs both `trmm-mcp` and `trmm-mcp-update` under `/usr/bin`, with documentation under `/usr/share/doc/trmm-mcp`.
+
+Packages do not create a systemd service, open ports, change firewall rules, register AI clients, or write credentials. The server runs as an MCP stdio process launched by the MCP client unless the operator explicitly configures another transport.
+
+## Choose the package
+
+Download the package matching the distribution family and CPU architecture from GitHub Releases:
+
+- Debian, Ubuntu and compatible systems: `.deb`.
+- Fedora, RHEL, Rocky, AlmaLinux and compatible systems: `.rpm`.
+- AMD64 systems use `amd64`; ARM64 systems use `arm64` in the asset name.
+
+Development prereleases and tagged releases publish DEB/RPM packages. Flatpak is a separate optional sandboxed distribution; see [Flatpak distribution](FLATPAK.md).
+
+## Install and upgrade
+
+Debian/Ubuntu:
+
+```sh
+sudo apt install ./trmm-mcp_VERSION_linux_amd64.deb
+```
+
+Fedora/RHEL-family:
+
+```sh
+sudo dnf install ./trmm-mcp_VERSION_linux_amd64.rpm
+```
+
+Replace `amd64` with `arm64` for ARM64 machines. To upgrade, install the newer package using the same package manager and command. The package manager owns the installed files and performs the replacement.
+
+Check the installed version:
+
+```sh
+trmm-mcp -version
+trmm-mcp-update version
+```
+
+## Configure
+
+Create a user-owned example configuration:
+
+```sh
+config="${XDG_CONFIG_HOME:-$HOME/.config}/trmm-mcp/config.toml"
+trmm-mcp -config "$config" -init
+```
+
+Edit the TOML file and add the Tactical API URL and API key if using the Tactical integration. The `-init` command creates the parent directory and refuses to overwrite an existing file unless `-force` is supplied. Keep credentials out of MCP client registration JSON/TOML.
+
+For project and release intelligence without Tactical configuration, launch with `-standalone`; no Tactical config file is required. MCP clients should launch `/usr/bin/trmm-mcp` using stdio and pass `-config` plus the config path as separate arguments when using the Tactical integration.
+
+## Remove
+
+Debian/Ubuntu:
+
+```sh
+sudo apt remove trmm-mcp
+```
+
+Fedora/RHEL-family:
+
+```sh
+sudo dnf remove trmm-mcp
+```
+
+Package removal deletes the package-managed executables and documentation. The user's configuration under `~/.config/trmm-mcp` is not part of the package payload.
+
+## Update safety
+
+The companion updater verifies signed release metadata and stages portable artifacts after explicit approval. It does not replace DEB/RPM-managed files. Always update these installations through `apt`, `dnf`, or the corresponding package manager so the package database remains accurate.

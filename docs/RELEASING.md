@@ -168,7 +168,7 @@ Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
 The first automatic publication predates the updater helper and therefore
 contains only the six core binaries. Subsequent releases publish six additional
 updater binaries, and Linux DEB/RPM packages include the helper. The latest
-automatic prerelease (`v0.1.0-rc.2.dev.18.1`) contains both components, four
+automatic prerelease (`v0.1.0-rc.2.dev.20.1`) contains both components, four
 Linux packages, two Flatpak bundles, checksums and signed manifest metadata. A manual stable-tag run
 is still required to validate stable-only MSI and macOS PKG publication; the development
 workflow's signing and identity verification have passed end-to-end.
@@ -197,7 +197,7 @@ Installer tests run only on disposable GitHub-hosted runners. They must not
 install packages onto a developer workstation or the user's KUSANAGI machine.
 
 - **Windows MSI:** `scripts/test-msi-lifecycle.ps1` builds two package versions,
-  installs the first into a temporary per-user directory, major-upgrades to the
+  installs the first into the default per-user directory, major-upgrades to the
   second, deletes the updater executable to exercise MSI repair, and uninstalls.
 - **Linux DEB/RPM:** `scripts/test-linux-package-lifecycle.sh` uses `dpkg` and
   `rpm` to install, upgrade and remove each package on Ubuntu.
@@ -325,7 +325,7 @@ must not silently fall back to a hardcoded version.
 - **Linux DEB/RPM:** disposable Ubuntu CI tests passed package installation, upgrade and removal through `dpkg` and `rpm`.
 - **Flatpak:** AMD64/ARM64 CLI bundles are built with network-only permissions and app-private configuration. CI passed bundle creation, install, upgrade/reinstall, configuration persistence, permission checks and uninstall. The first automatic development release containing Flatpak is `v0.1.0-rc.2.dev.18.1`; bundles are also included in tagged RC/stable automation. They are not published on Flathub.
 - **macOS PKG:** stable-only AMD64/ARM64 packages install the server and updater under `/usr/local/bin`. Native macOS CI passed install, upgrade, reinstall/repair and uninstall. Packages are currently unsigned and not notarized; Apple Developer ID signing remains pending.
-- **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49135328936` passed the complete matrix and published the 21-asset `v0.1.0-rc.2.dev.18.1` release; its manifest lists 18 payload artifacts.
+- **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49137733541` passed the complete matrix and published the 21-asset `v0.1.0-rc.2.dev.20.1` release; its manifest lists 18 payload artifacts.
 - **Installer lifecycle CI:** `scripts/test-msi-lifecycle.ps1`, `scripts/test-linux-package-lifecycle.sh`, `scripts/test-flatpak-lifecycle.sh` and `scripts/test-macos-pkg-lifecycle.sh` run only on disposable GitHub-hosted runners. They must never install packages on a developer workstation or the user's KUSANAGI machine.
 - **Update activation:** the separate updater verifies and stages signed portable binaries. Explicit Windows portable EXE activation re-verifies the manifest, rejects MSI-managed and standard Program Files installs, retains a rollback copy and restores the prior executable if post-swap version/commit verification fails. MSI/DEB/RPM/PKG/Flatpak updates remain the responsibility of their native installer/package manager.
 - **Deferred distribution/signing:** Authenticode signing, Apple Developer ID signing/notarization, a public Homebrew tap, and Flathub publication remain deferred. The GitHub-hosted Flatpak bundles are available directly from releases.

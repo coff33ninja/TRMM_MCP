@@ -249,6 +249,55 @@ func TestProjectInfoIdentifiesIndependentProduct(t *testing.T) {
 	}
 }
 
+func TestUpdaterActivationInfoIsPlatformScoped(t *testing.T) {
+	helper := updaterHelper{Name: "trmm-mcp-update.exe", Available: true, Path: `C:\Tools\trmm-mcp-update.exe`}
+	windows := updaterActivationInfoForOS(helper, "windows")
+	if windows["updater_activation_supported"] != true || windows["updater_installation_supported"] != true {
+		t.Fatalf("Windows portable activation should be supported: %#v", windows)
+	}
+	if windows["updater_activation_requires_explicit_approval"] != true || windows["updater_activation_requires_server_stopped"] != true {
+		t.Fatalf("Windows activation safety requirements missing: %#v", windows)
+	}
+	if windows["updater_activation_reverifies_signature"] != true || windows["updater_activation_retains_rollback"] != true {
+		t.Fatalf("Windows activation integrity/rollback guarantees missing: %#v", windows)
+	}
+	if windows["updater_activation_msi_managed_installs_supported"] != false || windows["updater_activation_program_files_supported"] != false {
+		t.Fatalf("managed installation guards missing: %#v", windows)
+	}
+	command, ok := windows["updater_activation_command_template"].([]string)
+	if !ok || len(command) != 7 || command[0] != helper.Path || command[1] != "activate" || command[6] != "--yes" {
+		t.Fatalf("unexpected Windows activation command template: %#v", windows["updater_activation_command_template"])
+	}
+	linux := updaterActivationInfoForOS(helper, "linux")
+	if linux["updater_activation_supported"] != false || linux["updater_installation_supported"] != false {
+		t.Fatalf("Linux portable activation must remain unsupported: %#v", linux)
+	}
+	linuxCommand, commandOK := linux["updater_activation_command_template"].([]string)
+	if !commandOK || linuxCommand != nil || !strings.Contains(linux["updater_activation_scope"].(string), "not supported") {
+		t.Fatalf("Linux activation scope/command is misleading: %#v", linux)
+	}
+	if linux["mcp_update_check_read_only"] != true {
+		t.Fatalf("MCP update check must remain read-only: %#v", linux)
+	}
+}
+
+func TestProjectInfoReportsUpdaterActivation(t *testing.T) {
+	cs := newTestSession(t, false, nil)
+	out := callTool(t, cs, "project_info", map[string]any{})
+	var info map[string]any
+	if err := json.Unmarshal([]byte(out), &info); err != nil {
+		t.Fatalf("decode project_info: %v\n%s", err, out)
+	}
+	if _, ok := info["updater_activation_supported"].(bool); !ok {
+		t.Fatalf("project_info missing platform-scoped activation support: %s", out)
+	}
+	if info["mcp_update_check_read_only"] != true || info["updater_activation_requires_explicit_approval"] == nil {
+		t.Fatalf("project_info missing update safety metadata: %s", out)
+	}
+	if info["updater_package_managed_update_guidance"] == nil {
+		t.Fatalf("project_info missing package-manager guidance: %s", out)
+	}
+}
 func TestToolRegistration(t *testing.T) {
 	cs := newTestSession(t, true, nil)
 	tools := listToolNames(t, cs)
@@ -499,6 +548,19 @@ func TestReleaseToolsAndUpdateCheck(t *testing.T) {
 		t.Fatalf("release_notes returned unexpected result: %s", notes)
 	}
 	check := callTool(t, cs, "update_check", map[string]any{"channel": "stable"})
+	var checkInfo map[string]any
+	if err := json.Unmarshal([]byte(check), &checkInfo); err != nil {
+		t.Fatalf("decode update_check: %v\n%s", err, check)
+	}
+	if checkInfo["mcp_update_check_read_only"] != true {
+		t.Fatalf("update_check must remain read-only: %s", check)
+	}
+	if _, ok := checkInfo["updater_activation_supported"].(bool); !ok {
+		t.Fatalf("update_check missing activation capability: %s", check)
+	}
+	if checkInfo["updater_package_managed_update_guidance"] == nil {
+		t.Fatalf("update_check missing package-manager guidance: %s", check)
+	}
 	if !strings.Contains(check, "\"update_available\": true") || !strings.Contains(check, "\"latest_version\": \"0.1.0\"") {
 		t.Fatalf("update_check failed to identify newer stable version: %s", check)
 	}
