@@ -157,9 +157,12 @@ cannot be represented by MSI's three-part numeric product version.
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The next successful main-branch run will validate automatic
-binary/package publication and signed development metadata on GitHub. A manual
-stable-tag run is still required to validate the stable-only MSI publication.
+successfully. The first successful main-branch run (`49114122324`) published
+the six direct binaries, four Linux packages, checksums, signed manifest and
+Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
+A manual stable-tag run is still required to validate stable-only MSI
+publication; the development workflow's signing and identity verification have
+passed end-to-end.
 
 Flatpak remains deferred until a sandbox permission and host integration model
 is proven suitable for a headless systems MCP bridge. A signed/notarized macOS
@@ -202,8 +205,10 @@ and six asset checksums, but was not uploaded or signed. Both automatic
 main-branch development publication and manual tagged publication now sign the
 final manifest with Cosign keyless GitHub OIDC, verify their own exact
 workflow identity, and upload the Sigstore bundle plus final checksums. The
-first successful main push will validate the development workflow end-to-end;
-a manual RC/stable tag run will separately validate the tagged workflow.
+development workflow passed end-to-end on main CI run `49114122324`, including
+Cosign signing and exact workflow-identity verification. A manual RC/stable
+tag run is still required to validate the separate tagged workflow's updated
+signing identity and stable-only MSI publication.
 
 The repository is currently private. Standalone MCP deployments need
 `TRMM_RELEASE_GITHUB_TOKEN` set to a fine-grained token with read-only Contents
