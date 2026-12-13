@@ -1,0 +1,239 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/coff33ninja/trmm-mcp/internal/config"
+	"github.com/coff33ninja/trmm-mcp/internal/server"
+	"github.com/coff33ninja/trmm-mcp/internal/trmm"
+	"github.com/coff33ninja/trmm-mcp/internal/version"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "trmm-mcp:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	var (
+		configPath  string
+		transport   string
+		addr        string
+		logLevel    string
+		check       bool
+		initConfig  bool
+		force       bool
+		showVersion bool
+	)
+	flag.StringVar(&configPath, "config", "", "path to trmm-mcp.toml (default: ./trmm-mcp.toml, then the user config directory)")
+	flag.StringVar(&transport, "transport", "", "override server.transport: stdio or http")
+	flag.StringVar(&addr, "addr", "", "override server.http_addr when using the http transport")
+	flag.StringVar(&logLevel, "log-level", "", "override logging.level: debug, info, warn or error")
+	flag.BoolVar(&check, "check", false, "verify the config and the Tactical RMM connection, then exit")
+	flag.BoolVar(&initConfig, "init", false, "write an example config file and exit")
+	flag.BoolVar(&force, "force", false, "overwrite an existing file when used with -init")
+	flag.BoolVar(&showVersion, "version", false, "print the version and exit")
+	flag.Parse()
+
+	if showVersion {
+		fmt.Println(version.String())
+		return nil
+	}
+	if initConfig {
+		path, err := config.Init(configPath, force)
+		if err != nil {
+			return err
+		}
+		fmt.Println("Wrote", path)
+		fmt.Println("Set tactical.base_url and tactical.api_key, then start the server.")
+		return nil
+	}
+
+	cfg, path, err := config.Load(configPath)
+	if err != nil {
+		if configPath == "" {
+			return fmt.Errorf("%w\n\nCreate a config with: trmm-mcp -init", err)
+		}
+		return err
+	}
+	// Command line flags win over file and environment values.
+	if strings.TrimSpace(transport) != "" {
+		cfg.Server.Transport = transport
+	}
+	if strings.TrimSpace(addr) != "" {
+		cfg.Server.HTTPAddr = addr
+	}
+	if strings.TrimSpace(logLevel) != "" {
+		cfg.Logging.Level = logLevel
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	logger, closeLog, err := newLogger(cfg)
+	if err != nil {
+		return err
+	}
+	defer closeLog()
+
+	if path == "" {
+		logger.Warn("no config file found, using environment variables and defaults")
+	} else {
+		logger.Info("loaded config", "path", path)
+	}
+
+	api, err := trmm.New(trmm.Options{
+		BaseURL:            cfg.Tactical.BaseURL,
+		APIKey:             cfg.Tactical.APIKey,
+		Timeout:            cfg.Tactical.Timeout.Duration(),
+		InsecureSkipVerify: cfg.Tactical.InsecureSkipVerify,
+		UserAgent:          "trmm-mcp/" + version.Version,
+	})
+	if err != nil {
+		return err
+	}
+
+	if check {
+		return runCheck(cfg, api)
+	}
+
+	srv := server.New(cfg, api, logger)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.Server.Transport == "http" {
+		return runHTTP(ctx, cfg, srv, logger)
+	}
+
+	logger.Info("serving MCP over stdio",
+		"base_url", cfg.Tactical.BaseURL,
+		"write_tools", cfg.Tactical.AllowWrite,
+	)
+	if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+	return nil
+}
+
+func newLogger(cfg config.Config) (*slog.Logger, func(), error) {
+	level := slog.LevelInfo
+	switch cfg.Logging.Level {
+	case "debug":
+		level = slog.LevelDebug
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+
+	var out io.Writer = os.Stderr
+	closer := func() {}
+	if cfg.Logging.File != "" {
+		f, err := os.OpenFile(cfg.Logging.File, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open log file %s: %w", cfg.Logging.File, err)
+		}
+		out = f
+		closer = func() { _ = f.Close() }
+	}
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})), closer, nil
+}
+
+func runCheck(cfg config.Config, api *trmm.Client) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	fmt.Println("Base URL:", cfg.Tactical.BaseURL)
+	fmt.Printf("API key: set (%d characters)\n", len(cfg.Tactical.APIKey))
+	if cfg.Tactical.InsecureSkipVerify {
+		fmt.Println("TLS verification: disabled")
+	}
+
+	build, err := api.Ping(ctx)
+	if err != nil {
+		return fmt.Errorf("connection check failed: %w", err)
+	}
+	fmt.Println("Tactical RMM API:", build)
+
+	raw, err := api.Get(ctx, "/agents/", nil)
+	if err != nil {
+		return fmt.Errorf("agent listing failed: %w", err)
+	}
+	var agents []struct {
+		Hostname string `json:"hostname"`
+		Status   string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &agents); err != nil {
+		return fmt.Errorf("decode agents: %w", err)
+	}
+	online := 0
+	for _, a := range agents {
+		if strings.EqualFold(a.Status, "online") {
+			online++
+		}
+	}
+	fmt.Printf("Agents visible to this key: %d (online %d)\n", len(agents), online)
+	fmt.Println("Write tools:", map[bool]string{true: "enabled", false: "disabled"}[cfg.Tactical.AllowWrite])
+	fmt.Println("OK: configuration and authentication work.")
+	return nil
+}
+
+func runHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.Logger) error {
+	handler := mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{
+			Stateless:    cfg.Server.Stateless,
+			JSONResponse: cfg.Server.JSONResponse,
+			Logger:       log,
+		},
+	)
+
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", handler)
+	mux.Handle("/mcp/", handler)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "ok\n")
+	})
+
+	httpSrv := &http.Server{
+		Addr:              cfg.Server.HTTPAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("serving MCP over HTTP", "addr", cfg.Server.HTTPAddr, "path", "/mcp", "write_tools", cfg.Tactical.AllowWrite)
+		errCh <- httpSrv.ListenAndServe()
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutdownCtx)
+		return nil
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}

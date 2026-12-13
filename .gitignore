@@ -1,0 +1,30 @@
+﻿# Secrets and local configuration
+API_KEY.txt
+.env
+.env.*
+!.env.example
+config.toml
+config.local.toml
+*.local.toml
+
+# Build outputs
+/bin/
+/dist/
+/build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

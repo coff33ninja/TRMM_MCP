@@ -1,0 +1,184 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDefaultIsValidShape(t *testing.T) {
+	cfg := Default()
+	if cfg.Server.Transport != "stdio" {
+		t.Fatalf("default transport = %q, want stdio", cfg.Server.Transport)
+	}
+	if !cfg.Tactical.AllowWrite {
+		t.Fatal("write tools should be enabled by default")
+	}
+	if cfg.Tactical.Timeout.Duration() != 2*time.Minute {
+		t.Fatalf("default timeout = %s", cfg.Tactical.Timeout)
+	}
+}
+
+func TestValidateNormalises(t *testing.T) {
+	cfg := Default()
+	cfg.Tactical.BaseURL = "  https://api.example.com/  "
+	cfg.Tactical.APIKey = "  secret  "
+	cfg.Logging.Level = "DEBUG"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if cfg.Tactical.BaseURL != "https://api.example.com" {
+		t.Fatalf("base url = %q", cfg.Tactical.BaseURL)
+	}
+	if cfg.Tactical.APIKey != "secret" {
+		t.Fatalf("api key = %q", cfg.Tactical.APIKey)
+	}
+	if cfg.Logging.Level != "debug" {
+		t.Fatalf("log level = %q", cfg.Logging.Level)
+	}
+}
+
+func TestValidateRejects(t *testing.T) {
+	cases := map[string]func(*Config){
+		"missing base url": func(c *Config) { c.Tactical.BaseURL = ""; c.Tactical.APIKey = "k" },
+		"missing api key":  func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "" },
+		"no scheme":        func(c *Config) { c.Tactical.BaseURL = "api.example.com"; c.Tactical.APIKey = "k" },
+		"web ui path":      func(c *Config) { c.Tactical.BaseURL = "https://rmm.example.com/api"; c.Tactical.APIKey = "k" },
+		"bad transport":    func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "k"; c.Server.Transport = "carrier-pigeon" },
+		"bad log level":    func(c *Config) { c.Tactical.BaseURL = "https://api.example.com"; c.Tactical.APIKey = "k"; c.Logging.Level = "loud" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := Default()
+			mutate(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestLoadFileAndEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "trmm-mcp.toml")
+	toml := `
+[server]
+transport = "http"
+http_addr = "0.0.0.0:9000"
+
+[tactical]
+base_url = "https://api.file.example"
+api_key = "from-file"
+timeout = "45s"
+allow_write = false
+default_limit = 12
+max_output_bytes = 10000
+
+[logging]
+level = "warn"
+`
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv(EnvAPIKey, "from-env")
+	cfg, gotPath, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if gotPath != path {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if cfg.Server.Transport != "http" || cfg.Server.HTTPAddr != "0.0.0.0:9000" {
+		t.Fatalf("server = %+v", cfg.Server)
+	}
+	if cfg.Tactical.BaseURL != "https://api.file.example" {
+		t.Fatalf("base url = %q", cfg.Tactical.BaseURL)
+	}
+	if cfg.Tactical.APIKey != "from-env" {
+		t.Fatalf("env should win over file, got %q", cfg.Tactical.APIKey)
+	}
+	if cfg.Tactical.AllowWrite {
+		t.Fatal("allow_write should stay false")
+	}
+	if cfg.Tactical.Timeout.Duration() != 45*time.Second {
+		t.Fatalf("timeout = %s", cfg.Tactical.Timeout)
+	}
+	if cfg.Tactical.DefaultLimit != 12 || cfg.Tactical.MaxOutputBytes != 10000 {
+		t.Fatalf("limits = %d/%d", cfg.Tactical.DefaultLimit, cfg.Tactical.MaxOutputBytes)
+	}
+	if cfg.Logging.Level != "warn" {
+		t.Fatalf("level = %q", cfg.Logging.Level)
+	}
+}
+
+func TestLoadAPIKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key.txt")
+	if err := os.WriteFile(keyPath, []byte("\n  abc123  \nsecond line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "trmm-mcp.toml")
+	body := "[tactical]\nbase_url = \"https://api.example.com\"\napi_key_file = \"key.txt\"\n"
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Tactical.APIKey != "abc123" {
+		t.Fatalf("api key = %q", cfg.Tactical.APIKey)
+	}
+}
+
+func TestFindExplicitMissing(t *testing.T) {
+	if _, err := Find(filepath.Join(t.TempDir(), "nope.toml")); err == nil {
+		t.Fatal("expected an error for a missing explicit config")
+	}
+}
+
+func TestInit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	path, err := Init("", false)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "base_url") {
+		t.Fatal("example config looks wrong")
+	}
+	if _, err := Init(path, false); err == nil {
+		t.Fatal("expected refusal to overwrite")
+	}
+	if _, err := Init(path, true); err != nil {
+		t.Fatalf("force overwrite: %v", err)
+	}
+}
+
+func TestParseDuration(t *testing.T) {
+	cases := map[string]time.Duration{
+		"30":   30 * time.Second,
+		"90s":  90 * time.Second,
+		"2m":   2 * time.Minute,
+		"1500": 1500 * time.Second,
+	}
+	for in, want := range cases {
+		got, err := ParseDuration(in)
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if got != want {
+			t.Fatalf("%q = %s, want %s", in, got, want)
+		}
+	}
+	if _, err := ParseDuration("soon"); err == nil {
+		t.Fatal("expected an error")
+	}
+}
