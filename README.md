@@ -79,7 +79,7 @@ update and rolling back are deliberately separate future operations. See the
 | Windows AMD64/ARM64 | Standalone `.exe`; stable-only per-user `.msi` | MSI installs the server and updater under `%LOCALAPPDATA%\Programs\trmm-mcp`. Run a newer MSI to upgrade; uninstall through Windows Settings. MSI is not yet Authenticode-signed. |
 | Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Install the DEB with `sudo apt install ./trmm-mcp_VERSION_linux_ARCH.deb`, or the RPM with `sudo dnf install ./trmm-mcp_VERSION_linux_ARCH.rpm`. Upgrade through the same package manager. |
 | macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned `.pkg` | Install with `sudo installer -pkg ./trmm-mcp_VERSION_darwin_arm64.pkg -target /`. Not notarized; Homebrew deferred. See [macOS installer notes](docs/MACOS.md). |
-| Flatpak | Planned AMD64/ARM64 bundles | CLI-only sandboxed bundle; see [Flatpak notes](docs/FLATPAK.md). Not published yet. |
+| Flatpak | AMD64/ARM64 bundles | Published in development prereleases; CLI-only sandbox with network access. Update through Flatpak. See [Flatpak notes](docs/FLATPAK.md). |
 
 Native packages do not install a background service, open ports, change firewall
 rules, or register AI clients. Linux package removal uses `sudo apt remove trmm-mcp`
@@ -354,10 +354,11 @@ for user-visible changes, [`VERSION`](VERSION) for the current version baseline,
 [`docs/PROJECT_VISION.md`](docs/PROJECT_VISION.md) for the product and packaging
 roadmap. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md).
 
-The latest automatic development prerelease is
-[`v0.1.0-rc.2.dev.15.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.15.1).
+The first automatic development prerelease containing Flatpak bundles is
+[`v0.1.0-rc.2.dev.18.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.18.1).
 It includes direct Windows/Linux/macOS binaries, the companion updater,
-Linux DEB/RPM packages, checksums and signed release metadata. The earlier
+Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed
+release metadata. The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
 remains a historical candidate with its original ZIP/TAR archives. Every
 successful push to `main` publishes a uniquely versioned development
@@ -366,10 +367,11 @@ prerelease after validation; pull requests do not publish releases.
 Stable releases remain manually approved. They add per-user Windows MSI
 packages and unsigned macOS PKG installers for AMD64/ARM64. MSI and PKG are
 stable-only because their installer version fields use numeric versioning.
-Flatpak AMD64/ARM64 bundles are now in the CI/release pipeline but are not
-published until the first end-to-end sandbox/install test passes. Homebrew is
-deferred while release assets remain private. See the project vision and
-release guide for the full packaging status.
+Flatpak bundles are published in development prereleases and included in
+the stable/RC release workflow. CI passed bundle creation, sandbox permission,
+install, upgrade, configuration persistence and uninstall tests. They are not
+on Flathub. Homebrew is deferred while release assets remain private. See the
+project vision and release guide for the full packaging status.
 
 Build a local executable on Windows with:
 

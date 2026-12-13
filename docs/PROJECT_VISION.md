@@ -330,11 +330,11 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [ ] Add Authenticode signing and validate rollback/recovery behavior.
 - [x] Remove ZIP/TAR archives from the next-release GoReleaser configuration.
 - [x] Implement the optional AMD64/ARM64 Flatpak bundle builder, network-only permission model and operator documentation.
-- [ ] Pass Flatpak runtime/install smoke tests in CI and publish the first bundles.
+- [x] Pass Flatpak runtime/install/upgrade smoke tests in CI and publish the first bundles.
 - [x] Verify direct binaries, Linux packages, checksums and signed metadata in an automatic development release.
 - [ ] Validate stable-only MSI upload and checksum/signature coverage in a stable tagged release.
 - [x] Add macOS AMD64/ARM64 PKG builder and lifecycle test coverage.
-- [ ] Pass macOS PKG install, upgrade, reinstall and uninstall tests in CI.
+- [x] Pass macOS PKG install, upgrade, reinstall and uninstall tests in CI.
 - [ ] Configure Apple Developer ID signing/notarization and evaluate a public Homebrew tap.
 
 ### Phase D: Separate AI-client installer

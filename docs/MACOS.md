@@ -1,6 +1,6 @@
 # macOS PKG installer
 
-**Status:** stable-only unsigned installer. The build and lifecycle tests are included in CI; the first full run is pending. The package is functional, but it is not signed with an
+**Status:** stable-only unsigned installer. The macOS CI runner passed install, upgrade, reinstall/repair and uninstall tests. The PKG is stable-only and will be attached on the next stable release. The package is functional, but it is not signed with an
 Apple Developer ID Installer certificate and is not notarized. The signed
 release manifest protects the downloaded artifact's identity; it does not
 satisfy Gatekeeper.

@@ -143,7 +143,7 @@ releases and publishes direct executable assets plus native packages:
 | Windows AMD64/ARM64 | Standalone `.exe` | Stable and prerelease |
 | Windows AMD64/ARM64 | Per-user `.msi` | Stable only |
 | Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Stable and prerelease |
-| Linux AMD64/ARM64 | Flatpak CLI bundle | Added to pipeline; first publication gated on CI validation |
+| Linux AMD64/ARM64 | Flatpak CLI bundle | Development prereleases and stable/RC releases; not Flathub |
 | macOS AMD64/ARM64 | Standalone binary | Stable and prerelease |
 | macOS AMD64/ARM64 | Unsigned `.pkg` installer | Stable only |
 
@@ -162,22 +162,23 @@ cannot be represented by MSI's three-part numeric product version.
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Results are pending the next CI run. The first successful main-branch run (`49114122324`) published
+successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Run `49135328936` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
 The first automatic publication predates the updater helper and therefore
 contains only the six core binaries. Subsequent releases publish six additional
 updater binaries, and Linux DEB/RPM packages include the helper. The latest
-automatic prerelease (`v0.1.0-rc.2.dev.15.1`) contains both components, four
-Linux packages, checksums and signed manifest metadata. A manual stable-tag run
-is still required to validate stable-only MSI publication; the development
+automatic prerelease (`v0.1.0-rc.2.dev.18.1`) contains both components, four
+Linux packages, two Flatpak bundles, checksums and signed manifest metadata. A manual stable-tag run
+is still required to validate stable-only MSI and macOS PKG publication; the development
 workflow's signing and identity verification have passed end-to-end.
 
 Flatpak bundle generation is implemented in `scripts/build-flatpak.sh` and
 included in CI/release automation. It packages AMD64/ARM64 CLI bundles with
-network-only permissions and app-private XDG configuration. The first
-successful CI run and published release are still required before marking
-it supported. Package-managed updates use Flatpak's own install/reinstall
+network-only permissions and app-private XDG configuration. The lifecycle
+suite passed in run `49135328936`; both bundles are published in development
+prereleases and included in stable/RC release automation. They are not on
+Flathub. Package-managed updates use Flatpak's own install/reinstall
 mechanism, never binary replacement. See [`FLATPAK.md`](FLATPAK.md). A
 macOS PKG packages are built for both architectures on stable tags and
 install the server/updater under `/usr/local/bin`. They are currently unsigned
