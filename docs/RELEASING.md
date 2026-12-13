@@ -98,8 +98,7 @@ It creates and pushes that tag from the exact tested commit,
 then builds direct binaries and Linux packages, generates checksums, creates a
 machine-readable release manifest, and signs/verifies that manifest using
 GitHub OIDC and Cosign. Development releases are always prereleases and are
-never marked as the latest release. Stable MSI packages are not built for this
-channel. Development release notes are extracted from `[Unreleased]` in the
+never marked as the latest release. Windows MSI packages for AMD64 and ARM64 are built and attached in this channel. Development release notes are extracted from `[Unreleased]` in the
 changelog.
 
 A failed validation job cannot create a tag or publish a release. If packaging
@@ -141,7 +140,7 @@ releases and publishes direct executable assets plus native packages:
 | Platform | Artifacts | Release channel |
 |---|---|---|
 | Windows AMD64/ARM64 | Standalone `.exe` | Stable and prerelease |
-| Windows AMD64/ARM64 | Per-user `.msi` | Stable only |
+| Windows AMD64/ARM64 | Per-user MSI | Stable and prerelease |
 | Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Stable and prerelease |
 | Linux AMD64/ARM64 | Flatpak CLI bundle | Development prereleases and stable/RC releases; not Flathub |
 | macOS AMD64/ARM64 | Standalone binary | Stable and prerelease |
@@ -155,9 +154,7 @@ builds the Linux packages. `nfpm.msi.yaml` and
 `scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
 v2.49.2. MSI packages install the executable and documentation under the
 current user's Programs directory. The MSI is currently unsigned with Authenticode; the signed release manifest and SHA-256 checksum protect artifact identity but do not remove Windows SmartScreen warnings. They do not create a service, alter firewall
-rules, register AI clients, or write credentials. Stable-only MSI publication
-avoids ambiguous Windows Installer upgrades between SemVer prereleases, which
-cannot be represented by MSI's three-part numeric product version.
+rules, register AI clients, or write credentials. Windows Installer accepts only a three-part numeric ProductVersion. The MSI uses the numeric x.y.z base of the full SemVer release as its ProductVersion, while nFPM retains the full prerelease identity for unique ProductCodes. Its allow_same_version upgrade policy is lifecycle-tested so successive development releases and the final stable release can replace one another safely.
 
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
@@ -169,9 +166,7 @@ The first automatic publication predates the updater helper and therefore
 contains only the six core binaries. Subsequent releases publish six additional
 updater binaries, and Linux DEB/RPM packages include the helper. The latest
 automatic prerelease (`v0.1.0-rc.2.dev.22.1`) contains both components, four
-Linux packages, two Flatpak bundles, checksums and signed manifest metadata. A manual stable-tag run
-is still required to validate stable-only MSI and macOS PKG publication; the development
-workflow's signing and identity verification have passed end-to-end.
+Linux packages, two Flatpak bundles, checksums and signed manifest metadata. The tagged RC/stable workflow still requires a manual tag to validate its publication path. macOS PKG remains stable-only; the development workflow's signing and identity verification have passed end-to-end.
 
 Flatpak bundle generation is implemented in `scripts/build-flatpak.sh` and
 included in CI/release automation. It packages AMD64/ARM64 CLI bundles with
@@ -196,9 +191,7 @@ the release manifest.
 Installer tests run only on disposable GitHub-hosted runners. They must not
 install packages onto a developer workstation or the user's KUSANAGI machine.
 
-- **Windows MSI:** `scripts/test-msi-lifecycle.ps1` builds two package versions,
-  installs the first into the default per-user directory, verifies Windows Installer registration, major-upgrades to the
-  second, deletes the updater executable to exercise MSI repair, and uninstalls.
+- **Windows MSI:** the lifecycle test builds two development prereleases, their matching stable release, and the next stable version. It installs into the default per-user directory, verifies Windows Installer registration, exercises same-version prerelease upgrades and prerelease-to-stable replacement, then tests a stable major upgrade, repair after deleting the updater executable, and uninstall.
 - **Linux DEB/RPM:** `scripts/test-linux-package-lifecycle.sh` uses `dpkg` and
   `rpm` to install, upgrade and remove each package on Ubuntu.
 - **Flatpak:** `scripts/build-flatpak.sh` creates AMD64 and ARM64 bundles with
@@ -244,7 +237,7 @@ workflow identity, and upload the Sigstore bundle plus final checksums. The
 development workflow passed end-to-end on main CI run `49114122324`, including
 Cosign signing and exact workflow-identity verification. A manual RC/stable
 tag run is still required to validate the separate tagged workflow's updated
-signing identity and stable-only MSI publication.
+signing identity and MSI prerelease/stable publication.
 
 The repository is currently private. Standalone MCP deployments need
 `TRMM_RELEASE_GITHUB_TOKEN` set to a fine-grained token with read-only Contents
@@ -321,7 +314,7 @@ must not silently fall back to a hardcoded version.
 
 - **Build provenance:** `VERSION` is the local build input. `scripts/build.ps1` embeds version, Git commit, UTC timestamp and dirty status, and supports clean-tree and exact-tag guards. The version formatter and MCP server-info build identity have regression tests.
 - **Direct binaries and Linux packages:** GoReleaser v2.20.6 builds six direct Windows/Linux/macOS AMD64/ARM64 binaries and four Linux DEB/RPM packages. ZIP/TAR archives are not the preferred release format.
-- **Windows MSI:** per-user AMD64/ARM64 MSI packages are built for stable tags only and include both the server and companion updater. The disposable Windows CI lifecycle test passed install, 0.1.0-to-0.1.1 major upgrade, repair after deleting the updater executable, and uninstall. MSI packages remain unsigned by Authenticode.
+- **Windows MSI:** per-user AMD64/ARM64 MSI packages are built for development prereleases, RCs and stable tags. The full SemVer release identity is retained while the numeric MSI ProductVersion uses its x.y.z base; same-version upgrades are enabled for distinct release identities. The disposable Windows CI lifecycle test covers two same-version prereleases, prerelease-to-stable replacement, a stable major upgrade, repair and uninstall. MSI packages remain unsigned by Authenticode.
 - **Linux DEB/RPM:** disposable Ubuntu CI tests passed package installation, upgrade and removal through `dpkg` and `rpm`.
 - **Flatpak:** AMD64/ARM64 CLI bundles are built with network-only permissions and app-private configuration. CI passed bundle creation, install, upgrade/reinstall, configuration persistence, permission checks and uninstall. The first automatic development release containing Flatpak is `v0.1.0-rc.2.dev.18.1`; bundles are also included in tagged RC/stable automation. They are not published on Flathub.
 - **macOS PKG:** stable-only AMD64/ARM64 packages install the server and updater under `/usr/local/bin`. Native macOS CI passed install, upgrade, reinstall/repair and uninstall. Packages are currently unsigned and not notarized; Apple Developer ID signing remains pending.

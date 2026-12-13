@@ -26,6 +26,9 @@ msi:
   install_dir: trmm-mcp
   per_user: true
   minimal_ui: true
+  version: ${MSI_PRODUCT_VERSION}
+  upgrade:
+    allow_same_version: true
   file_versions:
     /trmm-mcp.exe: ""
     /trmm-mcp-update.exe: ""

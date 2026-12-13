@@ -181,8 +181,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Windows MSI packages (stable releases only)
-        if: ${{ !contains(github.ref_name, '-') }}
+      - name: Build Windows MSI packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
