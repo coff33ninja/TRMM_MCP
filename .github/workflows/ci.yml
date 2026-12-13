@@ -37,6 +37,9 @@ jobs:
         run: |
           python -m json.tool docs/release-manifest.schema.json > /dev/null
           bash -n scripts/generate-release-manifest.sh
+          bash -n scripts/sync-release-notes.sh
+          bash -n scripts/test-sync-release-notes.sh
+          bash scripts/test-sync-release-notes.sh
           bash -n scripts/extract-unreleased-notes.sh
           bash -n scripts/next-development-version.sh
           bash -n scripts/package-msi.sh
@@ -237,6 +240,11 @@ jobs:
           # Keep checksum entries as release asset basenames, not dist/ paths.
           (cd dist && sha256sum *.flatpak >> checksums.txt)
           gh release upload "${{ steps.version.outputs.tag }}" dist/*.flatpak dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
+      - name: Synchronize and verify published development release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/sync-release-notes.sh "${{ steps.version.outputs.tag }}" "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}/release-notes.md"
+
       - name: Generate machine-readable release manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
