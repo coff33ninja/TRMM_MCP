@@ -143,10 +143,10 @@ func TestActivatePortableReplacesAndKeepsRollback(t *testing.T) {
 		}
 		return []byte("trmm-mcp 0.1.0 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"), nil
 	}
-	result, err := activatePortable(context.Background(), ActivationRequest{
+	result, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
 		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
-	})
+	}, "windows", "amd64")
 	if err != nil {
 		t.Fatalf("activation failed: %v", err)
 	}
@@ -185,10 +185,10 @@ func TestActivatePortableRestoresPreviousBinaryWhenPostSwapVerificationFails(t *
 		}
 		return []byte("trmm-mcp 0.1.0 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"), nil
 	}
-	_, err := activatePortable(context.Background(), ActivationRequest{
+	_, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
 		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
-	})
+	}, "windows", "amd64")
 	if err == nil {
 		t.Fatal("expected post-swap verification failure")
 	}
@@ -210,10 +210,10 @@ func TestActivatePortableRejectsDowngrade(t *testing.T) {
 		}
 		return []byte("trmm-mcp 0.3.0 (bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)"), nil
 	}
-	_, err := activatePortable(context.Background(), ActivationRequest{
+	_, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
 		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
-	})
+	}, "windows", "amd64")
 	if err == nil {
 		t.Fatal("downgrade must be rejected")
 	}

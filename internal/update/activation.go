@@ -37,10 +37,14 @@ type ActivationPreflight struct {
 }
 
 func validateActivation(req ActivationRequest) (ActivationPreflight, error) {
+	return validateActivationForPlatform(req, runtime.GOOS, runtime.GOARCH)
+}
+
+func validateActivationForPlatform(req ActivationRequest, goos, goarch string) (ActivationPreflight, error) {
 	if !req.Approved {
 		return ActivationPreflight{}, fmt.Errorf("activation requires explicit approval")
 	}
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+	if goos != "windows" || goarch != "amd64" && goarch != "arm64" {
 		return ActivationPreflight{}, fmt.Errorf("portable activation is currently supported only on Windows amd64/arm64")
 	}
 	if req.Verifier == nil {
@@ -100,7 +104,7 @@ func validateActivation(req ActivationRequest) (ActivationPreflight, error) {
 	if meta.SchemaVersion != 1 || meta.Status != "staged-not-installed" {
 		return ActivationPreflight{}, fmt.Errorf("unsupported or non-staged update metadata")
 	}
-	if filepath.Clean(meta.StagingDir) != stage || meta.OS != "windows" || meta.Arch != runtime.GOARCH {
+	if filepath.Clean(meta.StagingDir) != stage || meta.OS != goos || meta.Arch != goarch {
 		return ActivationPreflight{}, fmt.Errorf("staged update path or platform does not match this host")
 	}
 	if filepath.Clean(meta.ManifestPath) != filepath.Join(stage, "release-manifest.json") ||
@@ -205,7 +209,11 @@ type ActivationResult struct {
 // activatePortable performs a guarded two-rename replacement. The previous
 // executable is retained as a rollback copy after successful verification.
 func activatePortable(ctx context.Context, req ActivationRequest) (ActivationResult, error) {
-	preflight, err := validateActivation(req)
+	return activatePortableForPlatform(ctx, req, runtime.GOOS, runtime.GOARCH)
+}
+
+func activatePortableForPlatform(ctx context.Context, req ActivationRequest, goos, goarch string) (ActivationResult, error) {
+	preflight, err := validateActivationForPlatform(req, goos, goarch)
 	if err != nil {
 		return ActivationResult{}, err
 	}
