@@ -79,7 +79,7 @@ See the
 
 | Platform | Available release artifacts | Installation and updates |
 | --- | --- | --- |
-| Windows AMD64/ARM64 | Standalone .exe; stable-only per-user .msi | One executable contains the MCP server and update CLI. Upgrade with a newer MSI; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
+| Windows AMD64/ARM64 | Standalone .exe; per-user .msi on development prereleases, RCs and stable releases | One executable contains the MCP server and update CLI. Upgrade with a newer MSI; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
 | Linux AMD64/ARM64 | Standalone binary, .deb, .rpm | One executable contains the MCP server and update CLI. Install and upgrade through apt or dnf. See [Linux package notes](docs/LINUX.md). |
 | macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned .pkg | One executable contains the MCP server and update CLI. See [macOS installer notes](docs/MACOS.md). |
 | Flatpak | AMD64/ARM64 bundles | Published in development prereleases; CLI-only sandbox with network access. Update through Flatpak. See [Flatpak notes](docs/FLATPAK.md). |
@@ -239,9 +239,8 @@ These tools are available in both standalone and Tactical-integrated modes:
 
 Release tools contact the fixed project GitHub repository. On a private repository,
 set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained read-only token. The manifest
-is generated during tagged release publication from GitHub release metadata and
-the exact `checksums.txt` asset. The current published RC2 predates this manifest;
-future releases will include it.
+is generated during development and tagged release publication from GitHub release metadata and
+the exact `checksums.txt` asset. The latest published development release includes the validated manifest and Sigstore bundle.
 
 ## Tactical RMM tools
 
@@ -361,15 +360,15 @@ The first automatic development prerelease containing Flatpak bundles is
 [`v0.1.0-rc.2.dev.18.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.18.1).
 It includes direct Windows/Linux/macOS binaries,
 Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed
-release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.22.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.22.1), published with signed metadata and verified artifact staging. The earlier
+release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.27.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.27.1), published with direct binaries, native packages, signed metadata and verified artifact staging. The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
 remains a historical candidate with its original ZIP/TAR archives. Every
 successful push to `main` publishes a uniquely versioned development
 prerelease after validation; pull requests do not publish releases.
 
-Stable releases remain manually approved. They add per-user Windows MSI
-packages and unsigned macOS PKG installers for AMD64/ARM64. MSI and PKG are
-stable-only in this pipeline to keep installer version ordering deterministic.
+Stable releases remain manually approved. Per-user Windows MSI packages are
+published in development prereleases, RCs and stable releases. Unsigned macOS
+PKG installers are stable-only and available for AMD64/ARM64.
 Flatpak bundles are published in development prereleases and included in
 the stable/RC release workflow. CI passed bundle creation, sandbox permission,
 install, upgrade, configuration persistence and uninstall tests. They are not
@@ -385,4 +384,4 @@ Build a local executable on Windows with:
 
 Local builds embed the `VERSION` value, Git commit, UTC build time and dirty-tree
 status. For a release build, require an exact matching tag and a clean tree with
-`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform releases are built from Git tags by GoReleaser and the GitHub Release workflow. The immutable historical `v0.1.0-rc.2` candidate retains its original Windows ZIP and Linux/macOS TAR.GZ assets; do not treat those as the current package layout. New development prereleases publish direct binaries, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed manifests. Tagged RC releases include Flatpak; stable releases additionally attach Windows MSI and macOS PKG installers. MSI and PKG are currently unsigned by their platform vendors. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. See [`docs/RELEASING.md`](docs/RELEASING.md) for the complete package matrix and validation status.
+`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform releases are built from Git tags by GoReleaser and the GitHub Release workflow. The immutable historical `v0.1.0-rc.2` candidate retains its original Windows ZIP and Linux/macOS TAR.GZ assets; do not treat those as the current package layout. New development prereleases publish direct binaries, Windows MSI packages, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed manifests. Tagged RC releases include Flatpak and Windows MSI; stable releases include Windows MSI and macOS PKG installers. MSI and PKG are currently unsigned by their platform vendors. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. See [`docs/RELEASING.md`](docs/RELEASING.md) for the complete package matrix and validation status.

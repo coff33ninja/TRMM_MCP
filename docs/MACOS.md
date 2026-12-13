@@ -39,7 +39,7 @@ out of the MCP client's registration file.
 
 Install the newer stable PKG with the same command. The package identifier is
 `io.github.coff33ninja.trmm-mcp`; the installer records the package receipt and
-replaces the two executables.
+replaces the single `trmm-mcp` executable.
 
 ## Uninstall
 

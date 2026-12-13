@@ -1,6 +1,6 @@
 # AI Client Installer Specification
 
-Status: design baseline. No client configuration is modified by the core MCP server.
+Status: implemented for Claude Code, Codex CLI, Claude Desktop, Cursor and Windsurf. The separate installer remains opt-in; the core MCP server never modifies client configuration. OpenCode and VS Code are detection/plan-only.
 
 ## 1. Purpose
 
@@ -43,7 +43,7 @@ is settled.
 1. **Discover first:** inspect known install locations, executable paths,
    documented config locations and client version information. Do not scan
    entire disks or launch applications merely to detect them.
-2. **Dry-run by default:** `detect`, `plan` and `doctor` are read-only.
+2. **Dry-run by default:** the implemented `detect` and `plan` commands are read-only. A future doctor command must also be read-only.
    The installer prints the exact target file/command, intended entry, current
    state, conflicts and backup path before any write.
 3. **Explicit apply:** configuration changes require an explicit `apply`
@@ -74,26 +74,20 @@ Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspecti
 
 ## 4. CLI contract
 
-Initial command shape:
+Implemented commands:
 
-- `trmm-mcp-setup detect [--json]`: list detected clients, executable paths,
-  configuration locations and support level. Read-only; version probing is
-  planned but is not currently performed.
-- `trmm-mcp-setup plan [--client ID|all] [--config PATH]`:
-  print a deterministic plan. Read-only. Supported Claude Code and Codex CLI
-  plans inspect only the selected user-scope registration and never emit its
-  command environment or secret values.
-- `trmm-mcp-setup apply --client ID --binary PATH --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit.
-- `trmm-mcp-setup status [--json]`: compare managed registrations with the
-  actual client configuration and executable path.
+- `trmm-mcp-setup detect [--json]`: list detected clients, executable paths, configuration locations and support level. Read-only; version probing is not currently performed.
+- `trmm-mcp-setup plan [--client ID|all] [--mode standalone|integrated] [--config PATH] [--json]`: print a deterministic read-only plan. Supported Claude Code and Codex CLI plans inspect only the selected user-scope registration and never emit command environment or secret values.
+- `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit.
 - `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
-- `trmm-mcp-setup doctor [--json]`: validate executable paths, client config
-  syntax, permissions, duplicate names and MCP command reachability.
+- `trmm-mcp-setup version`: print the setup utility version.
 
-All commands support human-readable output and a stable JSON mode. JSON output
-must include a schema version, stable client IDs, explicit status values,
-warnings, and machine-readable remediation steps. Do not put secrets in plans,
-logs or JSON output.
+Planned, not yet implemented:
+
+- `trmm-mcp-setup status [--json]`: compare managed registrations with the actual client configuration and executable path.
+- `trmm-mcp-setup doctor [--json]`: validate executable paths, client config syntax, permissions, duplicate names and MCP command reachability.
+
+JSON output, where supported, must include a schema version, stable client IDs, explicit status values, warnings and machine-readable remediation steps. Do not put secrets in plans, logs or JSON output.
 
 ## 5. Registration contract
 

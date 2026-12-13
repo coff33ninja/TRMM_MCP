@@ -95,78 +95,45 @@ that integration.
 
 ### 3.3 Optional client installer and registration utility
 
-A separate Go module and separately versioned installer/bridge utility is the
-preferred direction for AI-client integration. It should not be required by
-the core server.
+The separate Go module `client-installer/` implements opt-in AI-client discovery,
+read-only planning and backed-up apply/undo transactions. It is independently
+buildable and does not run inside the core MCP server.
 
-Its responsibilities may include:
+Apply/undo is supported for Claude Code and Codex CLI through their official
+CLIs, and for Claude Desktop, Cursor and Windsurf through JSON configuration
+adapters. OpenCode and VS Code are detected and previewed but remain
+plan-only until safe conflict handling, apply/undo and compatibility tests are
+complete. Client configuration changes require explicit approval and retain
+hash-guarded rollback records. Credentials remain in the protected core config.
 
-- Detect known AI/MCP clients installed for the current user or machine.
-- Identify their supported MCP registration mechanism and configuration path.
-- Show detected clients and proposed changes before applying them.
-- Register the core executable using the correct stdio or supported transport
-  configuration.
-- Create backups before changing client configuration.
-- Make registration idempotent, report partial failures, and support rollback
-  and clean unregistration.
-- Offer a manual configuration/export mode when a client is unknown or its
-  configuration format is unsupported.
+### 3.4 Agent-aware update CLI
 
-The installer must never assume that every AI client has a stable public
-configuration format. Detection should be based on documented locations and
-schemas, with version-aware tests. It must not scan private application data
-unnecessarily, upload local configuration, or change settings without clear
-consent.
+The signed-update CLI is embedded in the primary `trmm-mcp` executable. It
+checks release channels, verifies Cosign/Sigstore manifests against the pinned
+GitHub Actions identity, selects the matching platform artifact, validates
+SHA-256 and embedded build identity, and stages the verified binary after
+explicit approval.
 
-The installer may eventually support Windows MSI, macOS PKG and Linux package
-formats. Keep its release lifecycle separable from the core MCP server while
-publishing a compatibility matrix between installer and core versions.
-
-### 3.4 Agent-aware update helper
-
-Self-updating is a proposed capability, not an existing feature. The first
-implementation should be an update-check and recommendation flow, not a
-background updater.
-
-A future update service/helper should:
-
-- Query official project release metadata.
-- Understand stable and prerelease channels.
-- Compare the installed version and platform/architecture with available
-  artifacts.
-- Report whether an update exists, what changed, and whether it is compatible.
-- Provide the exact release page, changelog excerpt, artifact and checksum.
-- Allow an agent to explain the update and prepare it for approval.
-- Verify checksums and, when available, a trusted release signature before
-  installation.
-- Use a staged replacement and rollback strategy where the operating system
-  permits it.
-
-The MCP process should not replace its own executable while it is running.
-Prefer a small external updater/installer that can stop, replace, restart and
-roll back the process safely. No agent should be able to silently upgrade
-software merely because it can call an update-check tool.
-
-Updates must use a trusted release source and a pinned verification policy.
-HTTPS alone is not a substitute for verifying downloaded artifact hashes and
-future signatures. A compromised release account or signing key must be
-considered in the threat model.
+Windows portable EXE activation is a separate explicitly approved operation.
+It re-verifies the staged manifest, rejects MSI-managed and standard Program
+Files installations, retains a rollback copy and restores the previous binary
+if post-replacement verification fails. MSI, DEB, RPM, PKG and Flatpak
+installations use their native installers or package managers. The MCP
+`update_check` remains read-only; it never downloads, installs or replaces a
+running executable. No background updater or silent self-update is used.
 
 ## 4. Native distribution strategy
 
-The current published candidate uses GoReleaser archives. That is useful for
-testing cross-platform builds, but it is not the desired long-term end-user
-distribution model. The goal is to provide native, discoverable packages and
-retain a portable executable for advanced users.
+The current release pipeline publishes direct platform binaries and native packages rather than ZIP/TAR archives. Portable executables remain available for manual installations, alongside Linux DEB/RPM, Flatpak, Windows MSI and macOS PKG distribution.
 
-Proposed direction:
+Current distribution:
 
 | Platform | Preferred deliverables | Notes |
 | --- | --- | --- |
 | Windows | Standalone `.exe`, per-user `.msi` installer | one executable includes the MCP server and update CLI; it does not create a service or register clients. Authenticode signing remains pending. |
 | Linux | `.deb`, `.rpm`, Flatpak CLI bundle, portable binary | DEB/RPM are native host packages. Flatpak is optional and network-only sandboxed; it does not receive broad host access. |
 | macOS | Standalone binary and stable-only `.pkg` | PKG is currently unsigned/not notarized; Homebrew waits for public release hosting. |
-| Cross-platform | Checksums, release manifest, SBOM and provenance | Every artifact must map to the same immutable source tag. |
+| Cross-platform | Checksums, release manifest and Sigstore provenance | Every artifact maps to the same immutable source tag; SBOM generation remains planned. |
 
 ### Flatpak decision
 
@@ -188,7 +155,7 @@ build from source and meet Flathub's additional requirements.
 
 - Do not treat a ZIP archive as the preferred Windows user experience.
 - Keep a standalone `.exe` available for portable/manual setup.
-- Publish MSI packages on development prereleases and stable releases; require disposable install, upgrade, repair and uninstall tests before treating them as production-ready. Authenticode signing and rollback validation remain release-readiness work.
+- Publish per-user MSI packages on development prereleases and tagged RC/stable releases. Disposable install, upgrade, repair and uninstall tests pass in CI. Authenticode signing remains pending.
 - Keep Flatpak optional and sandboxed; use DEB/RPM where host-level package integration is required.
 - Do not create packages that install a service, open a network port, alter
   firewall rules, or register clients without explicit opt-in.
@@ -316,16 +283,15 @@ Never use a real user's AI configuration as an unbacked test fixture.
   Tactical RMM configuration or credentials.
 - [x] Add tests for SemVer precedence, manifest validation, artifact mapping,
   release API behaviour and tool responses.
-- [ ] Verify the manifest is attached to a newly published candidate release.
-  RC2 predates this feature; its manifest was generated and validated locally
-  during development but was not uploaded to the existing release.
+- [x] Verify the manifest is attached to a newly published development release (`v0.1.0-rc.2.dev.27.1`) with its Sigstore bundle and checksums.
+  The historical 0.1.0-rc.2 release remains unchanged.
 
 ### Phase C: Native packaging
 
 - [x] Configure first-class standalone Windows AMD64/ARM64 executables.
 - [x] Configure Linux AMD64/ARM64 DEB/RPM packages and portable binaries.
 - [x] Pass disposable DEB/RPM install, upgrade and removal tests in CI.
-- [x] Design per-user Windows MSI packages for AMD64/ARM64; development prereleases and stable releases. Packages include the single core executable with embedded update commands.
+- [x] Design per-user Windows MSI packages for AMD64/ARM64; development prereleases and tagged RC/stable releases. Packages include the single core executable with embedded update commands.
 - [x] Pass disposable Windows Installer install, major-upgrade, repair and uninstall tests in CI.
 - [ ] Add Authenticode signing and validate rollback/recovery behavior.
 - [x] Remove ZIP/TAR archives from the next-release GoReleaser configuration.

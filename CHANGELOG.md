@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added read-only MCP tools for project identity, latest release, release history, exact release notes, and SemVer update checks.
 - Defined release manifest schema v1 and a Go generator that binds tagged GitHub release metadata to artifact SHA-256 checksums.
 - Extended tagged-release automation to attach a validated `release-manifest.json` asset.
-- Replaced ZIP/TAR release packaging with direct platform binaries, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, and stable-only Windows MSI/macOS PKG installers.
-- Added per-user Windows MSI packaging for AMD64 and ARM64 stable releases, with MSI checksums included in the release manifest.
+- Replaced ZIP/TAR release packaging with direct platform binaries, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, and Windows MSI installers for development prereleases and tagged releases, plus stable-only macOS PKG installers.
+- Added per-user Windows MSI packaging for AMD64 and ARM64 development prereleases and tagged releases, with MSI checksums included in the release manifest.
 - Added Windows MSI lifecycle tests for per-user install, major upgrade, repair and uninstall, plus Linux DEB/RPM package-manager lifecycle tests.
 - Added Flatpak AMD64/ARM64 bundle generation with network-only sandbox permissions, private configuration, upgrade/reinstall and uninstall coverage.
 - Added stable-only macOS AMD64/ARM64 PKG installers and native macOS install, upgrade, reinstall and uninstall coverage. PKG postinstall cleanup removes the obsolete standalone updater from older two-binary installations.

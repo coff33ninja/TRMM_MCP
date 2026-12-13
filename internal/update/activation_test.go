@@ -82,7 +82,7 @@ func TestValidateActivationAcceptsVerifiedPortableWindowsStage(t *testing.T) {
 	}
 	dir := t.TempDir()
 	_, current := writeActivationFixture(t, dir)
-	if _, err := validateActivation(ActivationRequest{InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}}); err != nil {
+	if _, err := validateActivation(ActivationRequest{InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}, ManagedInstallCheck: func(string) (bool, error) { return false, nil }}); err != nil {
 		t.Fatalf("valid staged update rejected: %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestValidateActivationRejectsModifiedStagedBinary(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("tampered"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err := validateActivation(ActivationRequest{InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}})
+	_, err := validateActivation(ActivationRequest{InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}, ManagedInstallCheck: func(string) (bool, error) { return false, nil }})
 	if err == nil {
 		t.Fatal("tampered staged binary must be rejected")
 	}
@@ -123,7 +123,7 @@ func TestValidateActivationRejectsSymlinkedInstall(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	_, err := validateActivation(ActivationRequest{InstallPath: link, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}})
+	_, err := validateActivation(ActivationRequest{InstallPath: link, StageDir: filepath.Join(dir, "stage"), Approved: true, Verifier: verifierStub{identity: "https://github.com/coff33ninja/TRMM_MCP/.github/workflows/ci.yml@refs/heads/main"}, ManagedInstallCheck: func(string) (bool, error) { return false, nil }})
 	if err == nil {
 		t.Fatal("symlinked installation target must be rejected")
 	}
@@ -145,7 +145,7 @@ func TestActivatePortableReplacesAndKeepsRollback(t *testing.T) {
 	}
 	result, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
-		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
+		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion, ManagedInstallCheck: func(string) (bool, error) { return false, nil },
 	}, "windows", "amd64")
 	if err != nil {
 		t.Fatalf("activation failed: %v", err)
@@ -187,7 +187,7 @@ func TestActivatePortableRestoresPreviousBinaryWhenPostSwapVerificationFails(t *
 	}
 	_, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
-		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
+		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion, ManagedInstallCheck: func(string) (bool, error) { return false, nil },
 	}, "windows", "amd64")
 	if err == nil {
 		t.Fatal("expected post-swap verification failure")
@@ -212,7 +212,7 @@ func TestActivatePortableRejectsDowngrade(t *testing.T) {
 	}
 	_, err := activatePortableForPlatform(context.Background(), ActivationRequest{
 		InstallPath: current, StageDir: filepath.Join(dir, "stage"), Approved: true,
-		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion,
+		Verifier: verifierStub{identity: stage.SignerIdentity}, RunVersion: runVersion, ManagedInstallCheck: func(string) (bool, error) { return false, nil },
 	}, "windows", "amd64")
 	if err == nil {
 		t.Fatal("downgrade must be rejected")

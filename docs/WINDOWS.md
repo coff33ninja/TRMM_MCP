@@ -1,6 +1,6 @@
 # Windows MSI installer
 
-**Status:** stable-release only, per-user install, AMD64 and ARM64. The MSI installs the single MCP executable and documentation. It does not install a Windows service, add a firewall rule, change PATH, register an AI client, or write credentials.
+**Status:** development prerelease, RC and stable releases; per-user install, AMD64 and ARM64. The MSI installs the single MCP executable and documentation. It does not install a Windows service, add a firewall rule, change PATH, register an AI client, or write credentials.
 
 The MSI is currently not Authenticode-signed. The release manifest and SHA-256 checksums provide artifact integrity information, but they do not create a Windows publisher identity or SmartScreen reputation. Review the release and verify the artifact before approving installation. Do not disable SmartScreen globally.
 
@@ -11,7 +11,7 @@ Download the MSI matching the Windows machine architecture from the project's Gi
 - `trmm-mcp_VERSION_windows_amd64.msi` for x64 Windows.
 - `trmm-mcp_VERSION_windows_arm64.msi` for ARM64 Windows.
 
-MSI packages are published on stable releases only. Development prereleases provide portable `.exe` files instead. MSI's three-part numeric product version cannot represent the project's SemVer prerelease identifiers safely, so prerelease MSI upgrades are deliberately not offered.
+MSI packages are published in automatic development prereleases and tagged RC/stable releases. Windows Installer uses a three-part numeric ProductVersion, so the MSI uses the numeric x.y.z base while retaining the full SemVer prerelease identity in its package identity. CI lifecycle tests cover successive development releases and the transition to stable.
 
 ## Install
 
@@ -55,7 +55,7 @@ For project and release intelligence without Tactical configuration, launch the 
 
 ## Upgrade
 
-Close MCP clients that are currently running this server, then run the newer stable MSI. Windows Installer performs the major upgrade and preserves the original per-user installation location. Do not copy a portable EXE over an MSI-managed installation and do not use the portable `activate` command for it.
+Close MCP clients that are currently running this server, then run the newer MSI. Windows Installer performs the major upgrade and preserves the original per-user installation location. Do not copy a portable EXE over an MSI-managed installation and do not use the portable `activate` command for it.
 
 Quiet upgrade:
 
@@ -75,7 +75,7 @@ Uninstall removes the package-managed executables and documentation. User config
 
 ## Support boundaries
 
-- Per-user MSI packages are stable-only and architecture-specific.
+- Per-user MSI packages are architecture-specific and published in development prereleases, RCs and stable releases.
 - MSI and EXE downloads are not currently Authenticode-signed.
 - MSI upgrades and uninstall must be performed through Windows Installer.
 - No service, scheduled task, firewall exception, PATH mutation or AI-client registration is created.

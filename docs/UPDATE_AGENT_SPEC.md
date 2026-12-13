@@ -160,25 +160,25 @@ installations; do not bypass their package databases.
 
 ## 5. Agent-facing MCP boundary
 
-Keep the MCP server and updater helper separated by capability:
+Keep read-only MCP intelligence and explicitly approved update CLI operations separated by capability. The update CLI is embedded in the same `trmm-mcp` executable; there is no separate updater binary.
 
 | Interface | Reads | Writes | Approval |
 |---|---|---|---|
 | MCP `update_check` | release metadata | none | none |
-| updater CLI `check` / `plan` | signed manifest and platform metadata | none | none |
-| updater CLI `stage` | verified artifact | staging files only | explicit `--yes` |
-| updater CLI `activate` | verified stage and portable Windows EXE | target executable plus rollback copy | explicit `--yes` |
+| embedded CLI `update check` / `update plan` | signed manifest and platform metadata | none | none |
+| embedded CLI `update stage` | verified artifact | staging files only | explicit `--yes` |
+| embedded CLI `update activate` | verified stage and portable Windows EXE | target executable plus rollback copy | explicit `--yes` |
 | future MCP `update_apply` | staged artifact and current binary | executable/package state | explicit |
 | future MCP `update_rollback` | transaction record and backup | executable/package state | explicit |
 
 The default MCP server tool set remains read-only. Its `project_info` and
-`update_check` results report helper availability, exact `plan`/`stage` argument
+`update_check` results report embedded update CLI availability, exact `plan`/`stage` argument
 arrays, platform-scoped activation support, the Windows portable activation
 command template, explicit-approval and stopped-server requirements, rollback
 guarantees, and native package-manager guidance. Staging and activation remain
 separate CLI operations; they are not exposed as mutating MCP tools.
 Agents should present the stage command for explicit user approval and must
-not infer approval from the read-only check. The helper receives its
+not infer approval from the read-only check. The update CLI receives its
 read-only GitHub token through the configured environment variable; tokens
 are never returned in MCP output.
 

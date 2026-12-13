@@ -229,11 +229,7 @@ remain as an audit trail.
 - **macOS PKG:** native macOS CI passed install, upgrade, reinstall/repair and
   uninstall. PKG is stable-only, unsigned and not notarized. Apple Developer ID
   signing/notarization remains pending.
-- **Latest signed release:** `v0.1.0-rc.2.dev.22.1` published 21 assets, including 18
-  payload artifacts, `checksums.txt`, `release-manifest.json` and its Sigstore
-  bundle. The 18 payloads include six core binaries, six updater binaries,
-  four Linux packages and two Flatpak bundles. The release workflow verified
-  the exact GitHub OIDC signer identity. Checksums use exact asset basenames.
+- **Latest signed release:** `v0.1.0-rc.2.dev.27.1` published 17 assets, including 14 distributable payloads, `checksums.txt`, `release-manifest.json` and its Sigstore bundle. The payloads include six direct binaries, four Linux packages, two Flatpak bundles and two Windows MSI packages. The release manifest binds commit `2f842182aa866e837b52b7ea0950f8d05ba8c211`; the release workflow verified the exact GitHub OIDC signer identity and the published checksums.
 - **Windows portable activation:** the embedded update CLI now supports a
   separate, explicitly approved `activate --yes` operation for portable EXE
   installs. It re-verifies the signed manifest and staged artifact, checks
