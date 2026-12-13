@@ -137,7 +137,7 @@ The initial high-risk HTTP exposure and API redirect concerns have been addresse
 - SEC-004: Built-in defaults, generated config and `config.example.toml` now use `allow_write = false`. The README says write tools appear only after explicit opt-in.
 - Regression coverage: `TestRedirectDoesNotForwardAPIKey`; config default assertion updated.
 - Validation: `go test ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `gofmt` applied to modified Go files; `git diff --check` PASS.
-- No files were staged, committed or pushed.
+- At the time of this initial audit pass, no files had been staged, committed or pushed. Subsequent implementation and verification are recorded in the addendum below.
 - At the end of Phase 1, remaining findings were SEC-001, REL-001, QA-001 and QA-002; SEC-001 and REL-001 were subsequently fixed in Phases 2 and 3, and QA-002 was fixed in Phase 4.
 ### 2026-12-13: Phase 2 completed
 
@@ -151,7 +151,7 @@ The initial high-risk HTTP exposure and API redirect concerns have been addresse
 - REL-001: `trmm_list_sites` no longer reports zero agents when the agent-list API call fails. It renders `unknown` and includes a concise error note; successful lookups still render numeric counts.
 - Added a regression test simulating a successful sites response and a failed agent-list response.
 - Validation: `go test -count=1 ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `git diff --check` PASS.
-- No files were staged, committed or pushed.
+- At the time of this initial audit pass, no files had been staged, committed or pushed. Subsequent implementation and verification are recorded in the addendum below.
 ### 2026-12-13: Phase 4 progress
 
 - Installed `govulncheck` v1.11.0 on KUSANAGI.
@@ -203,5 +203,51 @@ Release safety: main is pushed and clean. `v0.1.0-rc.1` is retained as an unpubl
 - Fixed the release workflow to pass the correct GoReleaser Windows binary paths into the MSI builder. Added CI smoke coverage for both MSI architectures; actionlint and equivalent local cross-build/package commands passed. GitHub CI still needs to validate this worktree.
 - Generated the RC2 release manifest locally from private GitHub release metadata and its six checksummed assets. The JSON parsed and the manifest identified the correct tag and prerelease channel; RC2 was not modified. The RC2 manifest is not signed. The release workflow is now configured to sign future manifests with Cosign keyless GitHub OIDC, verify the exact release-workflow/tag identity, and upload the Sigstore bundle. A real tagged run is still required.
 - The MSI packages are unsigned developer installers. Do not describe them as Authenticode-signed or as carrying a verified Windows publisher identity.
-- Added the separate `client-installer` Go module with read-only detection and registration-plan previews for seven AI clients. Detection and plan output have versioned JSON schemas. The Claude Desktop, Cursor and Windsurf JSON adapters now inspect configuration syntax, duplicate keys and existing registration conflicts without changing files. CLI-managed conflict checks and all writes remain unimplemented.
-- No files were staged, committed or pushed.
+- Added the separate `client-installer` Go module with read-only detection and registration-plan previews for seven AI clients. Claude Desktop, Cursor and Windsurf JSON adapters and Claude Code/Codex CLI adapters support explicit backed-up apply/undo transactions with conflict checks and hash-guarded rollback. OpenCode and VS Code remain detection/plan only.
+- At the time of this initial audit pass, no files had been staged, committed or pushed. Subsequent implementation and verification are recorded in the addendum below.
+
+## Latest verification addendum (2026-12-13)
+
+This addendum supersedes earlier worktree-era status statements above where they
+conflict with the current implementation. Historical findings and test records
+remain as an audit trail.
+
+- **CI lifecycle run:** GitHub Actions run `49135328936` passed Linux race tests,
+  `go vet`, dependency/reachable-code vulnerability scanning, native Windows,
+  Linux and macOS builds, and all installer lifecycle suites.
+- **Windows MSI:** disposable Windows CI installed the per-user AMD64 MSI,
+  upgraded from `0.1.0` to `0.1.1`, removed the updater executable to exercise
+  Windows Installer repair, verified repair restored it, and uninstalled. MSI
+  remains stable-only and unsigned by Authenticode.
+- **Linux DEB/RPM:** disposable Ubuntu CI installed, upgraded and removed both
+  package formats through `dpkg` and `rpm`.
+- **Flatpak:** CI built AMD64 and ARM64 bundles, verified network-only sandbox
+  permissions, installed and ran the x86_64 bundle, upgraded/reinstalled it,
+  confirmed app-private configuration survived, and uninstalled it. The first
+  published development release containing Flatpak is
+  `v0.1.0-rc.2.dev.18.1`.
+- **macOS PKG:** native macOS CI passed install, upgrade, reinstall/repair and
+  uninstall. PKG is stable-only, unsigned and not notarized. Apple Developer ID
+  signing/notarization remains pending.
+- **Signed release:** `v0.1.0-rc.2.dev.18.1` published 21 assets, including 18
+  payload artifacts, `checksums.txt`, `release-manifest.json` and its Sigstore
+  bundle. The 18 payloads include six core binaries, six updater binaries,
+  four Linux packages and two Flatpak bundles. The release workflow verified
+  the exact GitHub OIDC signer identity. Checksums use exact asset basenames.
+- **Windows portable activation:** the companion updater now supports a
+  separate, explicitly approved `activate --yes` operation for portable EXE
+  installs. It re-verifies the signed manifest and staged artifact, checks
+  embedded version/commit/platform, refuses MSI-managed installs by inspecting
+  HKCU and HKLM uninstall records, fails closed if that check cannot run, and
+  rejects standard Program Files locations. It retains a rollback executable
+  and restores it if post-swap version/commit verification fails. It does not
+  terminate or restart running services; the operator must stop the server.
+- **Package-manager boundary:** MSI, DEB, RPM, PKG and Flatpak installations
+  must be updated through their native installer/package manager, not by
+  replacing files with the portable activation command.
+- **AI-client installer:** explicit backed-up apply/undo is implemented for
+  Claude Desktop, Cursor, Windsurf, Claude Code and Codex CLI. OpenCode and
+  VS Code remain detection/plan only.
+- **Deferred:** Windows Authenticode signing, Apple Developer ID signing and
+  notarization, a public Homebrew tap, and Flathub publication. GitHub-hosted
+  Flatpak bundles are available directly from releases.

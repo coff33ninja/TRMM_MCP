@@ -1,9 +1,11 @@
 # Update Agent and Artifact Verification Specification
 
 Status: signed-manifest verification, platform planning and verified staging
-are implemented in the separate `trmm-mcp-update` CLI. The core MCP server
-remains read-only. Staging does not install, replace or roll back binaries;
-those operations remain future work.
+are implemented in the separate `trmm-mcp-update` CLI. The core MCP `update_check`
+remains read-only. Explicitly approved activation is implemented for Windows
+portable EXE installations, with signature re-verification and rollback. MSI
+and Linux/macOS package-managed installations must use their native installers;
+Linux/macOS portable activation and package-manager update automation remain future work.
 
 ## 1. Goals
 
@@ -85,8 +87,9 @@ The `trmm-mcp-update plan` command produces a deterministic JSON plan
 containing the signed source release, target version, channel, tag, commit,
 publication time, release URL, host OS/architecture, selected artifact name
 and format, download URL, expected size/hash, and verified signer identity.
-It does not yet compare against an installed version or calculate apply,
-backup, restart or rollback steps.
+The core MCP `update_check` compares the running build version with the selected
+release and reports the companion helper plan/stage commands. Planning remains
+read-only: it does not mutate files, activate a binary or restart a process.
 
 The plan is informational. It does not acquire elevated privileges or mutate
 the host.
@@ -208,9 +211,9 @@ Never retry a partially applied replacement without first reconciling state.
 - Unsupported architecture and package format are rejected.
 - Downgrades are refused unless rollback was explicitly selected.
 - Interrupted downloads and disk-full conditions leave no install changes.
-- Windows running-process lock and helper restart are tested.
+- Windows activation must fail safely when the executable is in use; it must not kill or restart the server process. Verify that the original binary remains usable.
 - Linux/macOS atomic replacement and permission preservation are tested.
-- Failed health checks restore the prior binary.
+- Failed post-replacement version/commit verification restores the prior binary.
 - Configuration files and secrets remain byte-for-byte unchanged.
 - MSI major upgrades and uninstalls are tested separately from portable binary
   replacement.
@@ -223,9 +226,10 @@ Never retry a partially applied replacement without first reconciling state.
 3. [ ] Add signed-manifest status to the core MCP read-only release tools.
 4. [x] Add update planning and artifact selection in the separate updater CLI.
 5. [x] Implement verified portable-binary staging, with no installation.
-6. [ ] Implement OS-specific apply/rollback behind explicit permission gates.
-7. [ ] Add Windows Authenticode signing when a certificate is available.
-8. [ ] Add package-manager-specific updates without bypassing package managers.
+6. [x] Implement explicitly approved Windows portable EXE activation, with signature re-verification, MSI/Program Files guards and rollback.
+7. [ ] Implement Linux/macOS portable activation with platform-specific safe replacement and rollback.
+8. [ ] Add Windows Authenticode signing when a certificate is available.
+9. [ ] Add package-manager-specific update automation without bypassing native package managers.
 
 ## 9. Official references
 

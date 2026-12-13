@@ -12,17 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added read-only MCP tools for project identity, latest release, release history, exact release notes, and SemVer update checks.
 - Defined release manifest schema v1 and a Go generator that binds tagged GitHub release metadata to artifact SHA-256 checksums.
 - Extended tagged-release automation to attach a validated `release-manifest.json` asset.
-- Replaced future ZIP/TAR release packaging with direct platform binaries and Linux DEB/RPM packages.
+- Replaced ZIP/TAR release packaging with direct platform binaries, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, and stable-only Windows MSI/macOS PKG installers.
 - Added per-user Windows MSI packaging for AMD64 and ARM64 stable releases, with MSI checksums included in the release manifest.
-- Added CI smoke tests that build both Windows architectures and generate both MSI packages.
+- Added Windows MSI lifecycle tests for per-user install, major upgrade, repair and uninstall, plus Linux DEB/RPM package-manager lifecycle tests.
+- Added Flatpak AMD64/ARM64 bundle generation with network-only sandbox permissions, private configuration, upgrade/reinstall and uninstall coverage.
+- Added stable-only macOS AMD64/ARM64 PKG installers and native macOS install, upgrade, reinstall and uninstall coverage.
 - Documented the independent project vision, architecture boundaries, native packaging direction, optional AI-client installer, and controlled update model.
 - Added the detailed AI-client installer specification and corrected Claude Desktop, Codex CLI and OpenCode registration examples against current client documentation.
 - Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and registration-plan previews. Claude Desktop, Cursor and Windsurf JSON adapters support explicit, backed-up apply/undo transactions. Claude Code and Codex CLI now use their official CLIs after independent JSON/TOML conflict inspection; duplicate registrations are rejected before the CLI can overwrite them. All supported adapters retain exact pre-change snapshots and hash-guarded undo. OpenCode and VS Code remain preview-only.
-- Added a separate `trmm-mcp-update` CLI that verifies signed release manifests against pinned GitHub Actions OIDC identities, selects the matching portable core binary, validates SHA-256 and embedded version/commit, and stages the binary plus provenance after explicit `--yes` approval. It never installs or replaces the running server; apply/rollback remain future work.
+- Added a separate `trmm-mcp-update` CLI that verifies signed release manifests against pinned GitHub Actions OIDC identities, selects the matching portable core binary, validates SHA-256 and embedded version/commit, and stages the binary plus provenance after explicit `--yes` approval.
+- Added explicitly approved Windows portable EXE activation. It re-verifies the signed release, rejects MSI-managed and standard Program Files installs, retains a rollback copy, and restores the previous executable if post-swap verification fails. MSI and other package-managed installs must use their native installer/package manager.
 - Added the update-agent specification covering Sigstore release identity, artifact verification, explicit update approval, staging and rollback.
 - Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests. Added Sigstore Go verification and updater tests for release planning, signature rejection, artifact tampering, embedded build identity and staging.
-- Added the separate updater executable to future direct release assets and Linux DEB/RPM packages alongside the core MCP binary.
-- Added automatic, uniquely versioned development prereleases after successful main-branch CI, including signed release manifests; stable releases remain manually approved and alone can be marked latest.
+- Added the companion updater executable alongside the core MCP binary in direct release assets, Linux DEB/RPM packages, MSI, Flatpak and macOS PKG installers.
+- Added automatic, uniquely versioned development prereleases after successful main-branch CI, including Flatpak bundles and signed release manifests; stable releases remain manually approved and alone can be marked latest.
+- Corrected release checksum generation to use exact asset basenames so the manifest generator can bind MSI, PKG and Flatpak artifacts to their SHA-256 entries.
 
 ## [0.1.0-rc.2] - 2026-12-13
 

@@ -366,7 +366,7 @@ prerelease after validation; pull requests do not publish releases.
 
 Stable releases remain manually approved. They add per-user Windows MSI
 packages and unsigned macOS PKG installers for AMD64/ARM64. MSI and PKG are
-stable-only because their installer version fields use numeric versioning.
+stable-only in this pipeline to keep installer version ordering deterministic.
 Flatpak bundles are published in development prereleases and included in
 the stable/RC release workflow. CI passed bundle creation, sandbox permission,
 install, upgrade, configuration persistence and uninstall tests. They are not
@@ -382,4 +382,4 @@ Build a local executable on Windows with:
 
 Local builds embed the `VERSION` value, Git commit, UTC build time and dirty-tree
 status. For a release build, require an exact matching tag and a clean tree with
-`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform release artifacts are currently built from Git tags by GoReleaser and the GitHub Release workflow. The existing `v0.1.0-rc.2` candidate contains Windows ZIP and Linux/macOS TAR.GZ archives with SHA-256 checksums. These are transitional artifacts, not the intended final installer experience. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. The native packaging roadmap is documented in [`docs/PROJECT_VISION.md`](docs/PROJECT_VISION.md).
+`.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform releases are built from Git tags by GoReleaser and the GitHub Release workflow. The immutable historical `v0.1.0-rc.2` candidate retains its original Windows ZIP and Linux/macOS TAR.GZ assets; do not treat those as the current package layout. New development prereleases publish direct binaries, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed manifests. Tagged RC releases include Flatpak; stable releases additionally attach Windows MSI and macOS PKG installers. MSI and PKG are currently unsigned by their platform vendors. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. See [`docs/RELEASING.md`](docs/RELEASING.md) for the complete package matrix and validation status.

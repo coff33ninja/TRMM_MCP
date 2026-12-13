@@ -324,15 +324,15 @@ Never use a real user's AI configuration as an unbacked test fixture.
 
 - [x] Configure first-class standalone Windows AMD64/ARM64 executables.
 - [x] Configure Linux AMD64/ARM64 DEB/RPM packages and portable binaries.
-- [ ] Pass disposable DEB/RPM install, upgrade and removal tests in CI.
+- [x] Pass disposable DEB/RPM install, upgrade and removal tests in CI.
 - [x] Design per-user Windows MSI packages for AMD64/ARM64; stable releases only. Packages include the core server and updater helper.
-- [ ] Pass disposable Windows Installer install, major-upgrade, repair and uninstall tests in CI.
+- [x] Pass disposable Windows Installer install, major-upgrade, repair and uninstall tests in CI.
 - [ ] Add Authenticode signing and validate rollback/recovery behavior.
 - [x] Remove ZIP/TAR archives from the next-release GoReleaser configuration.
 - [x] Implement the optional AMD64/ARM64 Flatpak bundle builder, network-only permission model and operator documentation.
 - [x] Pass Flatpak runtime/install/upgrade smoke tests in CI and publish the first bundles.
 - [x] Verify direct binaries, Linux packages, checksums and signed metadata in an automatic development release.
-- [ ] Validate stable-only MSI upload and checksum/signature coverage in a stable tagged release.
+- [ ] Validate stable-only MSI and macOS PKG upload plus checksum/signature coverage in a stable tagged release.
 - [x] Add macOS AMD64/ARM64 PKG builder and lifecycle test coverage.
 - [x] Pass macOS PKG install, upgrade, reinstall and uninstall tests in CI.
 - [ ] Configure Apple Developer ID signing/notarization and evaluate a public Homebrew tap.

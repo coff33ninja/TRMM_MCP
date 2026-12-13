@@ -24,7 +24,7 @@ private per-app XDG directories.
 
 ## Install
 
-After the `.flatpak` assets are published, install the architecture matching
+Download the `.flatpak` asset from the GitHub release page and install the architecture matching
 your Linux machine:
 
 ```sh
