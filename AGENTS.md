@@ -43,4 +43,4 @@
 
 ## Current state
 
-Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. Local packaging validation and the first GitHub Actions CI run are complete (Linux race, vet, govulncheck, and native Ubuntu/Windows/macOS tests/builds passed). The first tagged candidate must still pass the dedicated release workflow before it is considered published. No release should be created until CI has passed and the maintainer explicitly approves the tag/publish action.
+Release packaging and tag-triggered publishing are implemented in `.goreleaser.yaml` and `.github/workflows/release.yml`; local release validation helpers live under `scripts/`. The first published candidate is `v0.1.0-rc.2` (workflow run `49104234193`), with six verified platform archives and SHA-256 checksums. Ordinary pushes run CI only; an explicit SemVer tag is required to publish a candidate or stable release. Continue to require CI success and explicit maintainer approval before creating/pushing each new release tag.

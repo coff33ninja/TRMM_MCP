@@ -239,6 +239,4 @@ Local builds embed the `VERSION` value, Git commit, UTC build time and dirty-tre
 status. For a release build, require an exact matching tag and a clean tree with
 `.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform release
 archives are built from Git tags by GoReleaser and the GitHub Release workflow.
-Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use
-`v0.2.0`. The release automation extracts the exact matching section from
-`CHANGELOG.md` for the GitHub release notes.
+The first published candidate is [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2), with Windows, Linux and macOS AMD64/ARM64 archives and SHA-256 checksums. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes.
