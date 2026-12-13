@@ -207,7 +207,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp "${RUNNER_TEMP}/macos-pkg"/*.pkg dist/
-          sha256sum dist/*.pkg >> dist/checksums.txt
+          # Keep checksum entries as release asset basenames, not dist/ paths.
+          (cd dist && sha256sum *.pkg >> checksums.txt)
           gh release upload "${GITHUB_REF_NAME}" dist/*.pkg dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
       - name: Build Flatpak bundles
         env:
@@ -216,7 +217,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak
           bash scripts/build-flatpak.sh "${GITHUB_REF_NAME#v}" dist dist
-          sha256sum dist/*.flatpak >> dist/checksums.txt
+          # Keep checksum entries as release asset basenames, not dist/ paths.
+          (cd dist && sha256sum *.flatpak >> checksums.txt)
           gh release upload "${GITHUB_REF_NAME}" dist/*.flatpak dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
       - name: Generate machine-readable release manifest
         env:

@@ -212,7 +212,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak
           bash scripts/build-flatpak.sh "${{ steps.version.outputs.version }}" dist dist
-          sha256sum dist/*.flatpak >> dist/checksums.txt
+          # Keep checksum entries as release asset basenames, not dist/ paths.
+          (cd dist && sha256sum *.flatpak >> checksums.txt)
           gh release upload "${{ steps.version.outputs.tag }}" dist/*.flatpak dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
       - name: Generate machine-readable release manifest
         env:
