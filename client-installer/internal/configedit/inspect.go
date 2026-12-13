@@ -63,7 +63,7 @@ func Inspect(path, name, command string, args []string) Inspection {
 		return result
 	}
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil || len(fields) != 2 {
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		result.Status, result.Reason = "conflict", "existing entry has unsupported fields or is not a stdio registration"
 		return result
 	}
@@ -74,6 +74,28 @@ func Inspect(path, name, command string, args []string) Inspection {
 	if _, ok := fields["args"]; !ok {
 		result.Status, result.Reason = "conflict", "existing entry has no args field"
 		return result
+	}
+	if len(fields) != 2 {
+		// Claude Code's CLI stores an explicit stdio type and an empty env map.
+		// Accept only that exact shape; never treat extra environment variables
+		// or unknown fields as an identical registration.
+		if len(fields) != 4 {
+			result.Status, result.Reason = "conflict", "existing entry has unsupported fields"
+			return result
+		}
+		var transport string
+		var env map[string]json.RawMessage
+		if json.Unmarshal(fields["type"], &transport) != nil || transport != "stdio" ||
+			json.Unmarshal(fields["env"], &env) != nil || env == nil || len(env) != 0 {
+			result.Status, result.Reason = "conflict", "existing entry has a non-stdio transport or environment values"
+			return result
+		}
+		for key := range fields {
+			if key != "command" && key != "args" && key != "type" && key != "env" {
+				result.Status, result.Reason = "conflict", "existing entry has unsupported fields"
+				return result
+			}
+		}
 	}
 	var current Registration
 	if err := json.Unmarshal(raw, &current); err != nil {

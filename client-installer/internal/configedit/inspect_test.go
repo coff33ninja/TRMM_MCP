@@ -26,6 +26,18 @@ func TestInspectMissingAndExistingRegistrations(t *testing.T) {
 	}
 }
 
+func TestInspectAcceptsClaudeCodeCLIStdioShape(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claude.json")
+	data := `{"mcpServers":{"trmm-mcp":{"type":"stdio","command":"C:/tools/trmm-mcp.exe","args":["-standalone"],"env":{}}}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := Inspect(path, "trmm-mcp", "C:/tools/trmm-mcp.exe", []string{"-standalone"})
+	if got.Status != "already-managed" {
+		t.Fatalf("Claude Code's empty-env stdio entry should be idempotent: %#v", got)
+	}
+}
+
 func TestInspectTreatsExtraRegistrationFieldsAsConflict(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
 	data := `{"mcpServers":{"trmm-mcp":{"command":"C:/tools/trmm-mcp.exe","args":["-standalone"],"env":{"TOKEN":"secret"}}}}`
