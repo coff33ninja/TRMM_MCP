@@ -38,7 +38,7 @@ type Artifact struct {
 	SHA256 string `json:"sha256"`
 }
 
-var platformArtifact = regexp.MustCompile(`_(windows|linux|darwin)_(amd64|arm64)(?:\.(exe|zip|tar\.gz|deb|rpm|msi|pkg))?$`)
+var platformArtifact = regexp.MustCompile(`_(windows|linux|darwin)_(amd64|arm64)(?:\.(exe|zip|tar\.gz|deb|rpm|msi|pkg|flatpak))?$`)
 
 // BuildManifest combines the exact GitHub release metadata with GoReleaser's
 // checksum file. Every published artifact must have a checksum entry.

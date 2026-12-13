@@ -143,16 +143,18 @@ releases and publishes direct executable assets plus native packages:
 | Windows AMD64/ARM64 | Standalone `.exe` | Stable and prerelease |
 | Windows AMD64/ARM64 | Per-user `.msi` | Stable only |
 | Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Stable and prerelease |
+| Linux AMD64/ARM64 | Flatpak CLI bundle | Added to pipeline; first publication gated on CI validation |
 | macOS AMD64/ARM64 | Standalone binary | Stable and prerelease |
+| macOS AMD64/ARM64 | Unsigned `.pkg` installer | Stable only |
 
 GoReleaser uses the `binary` format for direct executable assets. Each
 supported OS/architecture pair now publishes both `trmm-mcp` and the separate
 `trmm-mcp-update` helper. Linux DEB/RPM packages include both executables under
-`/usr/bin`, while Windows MSI remains focused on the core MCP server. nFPM
+`/usr/bin`, and the Windows MSI includes both the core server and companion updater. nFPM
 builds the Linux packages. `nfpm.msi.yaml` and
 `scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
 v2.49.2. MSI packages install the executable and documentation under the
-current user's Programs directory. They do not create a service, alter firewall
+current user's Programs directory. The MSI is currently unsigned with Authenticode; the signed release manifest and SHA-256 checksum protect artifact identity but do not remove Windows SmartScreen warnings. They do not create a service, alter firewall
 rules, register AI clients, or write credentials. Stable-only MSI publication
 avoids ambiguous Windows Installer upgrades between SemVer prereleases, which
 cannot be represented by MSI's three-part numeric product version.
@@ -160,25 +162,52 @@ cannot be represented by MSI's three-part numeric product version.
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The first successful main-branch run (`49114122324`) published
+successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Results are pending the next CI run. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
 The first automatic publication predates the updater helper and therefore
 contains only the six core binaries. Subsequent releases publish six additional
-updater binaries, and Linux DEB/RPM packages include the helper. A manual
-stable-tag run is still required to validate stable-only MSI publication; the
-development workflow's signing and identity verification have passed
-end-to-end.
+updater binaries, and Linux DEB/RPM packages include the helper. The latest
+automatic prerelease (`v0.1.0-rc.2.dev.15.1`) contains both components, four
+Linux packages, checksums and signed manifest metadata. A manual stable-tag run
+is still required to validate stable-only MSI publication; the development
+workflow's signing and identity verification have passed end-to-end.
 
-Flatpak remains deferred until a sandbox permission and host integration model
-is proven suitable for a headless systems MCP bridge. A signed/notarized macOS
-PKG is also deferred until a distribution signing identity and notarization
-workflow are available. See [`PROJECT_VISION.md`](PROJECT_VISION.md).
+Flatpak bundle generation is implemented in `scripts/build-flatpak.sh` and
+included in CI/release automation. It packages AMD64/ARM64 CLI bundles with
+network-only permissions and app-private XDG configuration. The first
+successful CI run and published release are still required before marking
+it supported. Package-managed updates use Flatpak's own install/reinstall
+mechanism, never binary replacement. See [`FLATPAK.md`](FLATPAK.md). A
+macOS PKG packages are built for both architectures on stable tags and
+install the server/updater under `/usr/local/bin`. They are currently unsigned
+and not notarized; Apple Developer ID signing remains pending. Homebrew is
+deferred while the repository and release assets remain private. See
+[`MACOS.md`](MACOS.md).
 
 Every distributable must have a SHA-256 entry and map to the same immutable
-tagged source. The release workflow appends MSI checksums to GoReleaser's
-checksum file before uploading it and generating the release manifest.
+tagged source. The release workflow appends MSI, macOS PKG and Flatpak checksums to
+GoReleaser's checksum file, uploads those assets, then generates and signs
+the release manifest.
 
+## Installer lifecycle validation
+
+Installer tests run only on disposable GitHub-hosted runners. They must not
+install packages onto a developer workstation or the user's KUSANAGI machine.
+
+- **Windows MSI:** `scripts/test-msi-lifecycle.ps1` builds two package versions,
+  installs the first into a temporary per-user directory, major-upgrades to the
+  second, deletes the updater executable to exercise MSI repair, and uninstalls.
+- **Linux DEB/RPM:** `scripts/test-linux-package-lifecycle.sh` uses `dpkg` and
+  `rpm` to install, upgrade and remove each package on Ubuntu.
+- **Flatpak:** `scripts/build-flatpak.sh` creates AMD64 and ARM64 bundles with
+  network-only permissions. `scripts/test-flatpak-lifecycle.sh` tests install,
+  bundle reinstall/upgrade, app-private config persistence and removal on the
+  native x86_64 runner.
+- **macOS PKG:** `scripts/build-macos-pkg.sh` builds stable-only AMD64/ARM64
+  installers. `scripts/test-macos-pkg-lifecycle.sh` tests native-architecture
+  install, upgrade, reinstall and removal. The package remains unsigned and
+  not notarized until Apple signing credentials are configured.
 ## Machine-readable release metadata
 
 Schema version 1 is defined in
@@ -291,8 +320,8 @@ must not silently fall back to a hardcoded version.
 
 - Phase 1 documentation and version baseline: complete.
 - Phase 2 build provenance and version validation: implemented and tested locally. `scripts/build.ps1` reads `VERSION`, embeds version/commit/UTC timestamp/dirty status, and supports clean-tree and exact-tag guards. The version formatter has unit tests, and `trmm_server_info` reports the running MCP build identity.
-- Phase 3 packaging: `.goreleaser.yaml` validated with GoReleaser v2.20.6. A clean snapshot built six direct Windows/Linux/macOS AMD64/ARM64 binaries and four Linux DEB/RPM packages, with no ZIP/TAR archives. The MSI builder generated both Windows architectures; the AMD64 MSI passed local per-user install, 0.1.0-to-0.1.1 major upgrade and uninstall tests. The release workflow passes the correct GoReleaser output paths to the MSI builder. These packaging changes remain unpublished.
+- Phase 3 packaging: `.goreleaser.yaml` validated with GoReleaser v2.20.6. A clean snapshot built six direct Windows/Linux/macOS AMD64/ARM64 binaries and four Linux DEB/RPM packages, with no ZIP/TAR archives. The MSI builder generates both Windows architectures and now includes the companion updater. A disposable Windows CI lifecycle test covers per-user install, 0.1.0-to-0.1.1 major upgrade, repair and uninstall. Linux DEB/RPM lifecycle coverage is also being added to the Ubuntu runner. Package-generation checks pass locally; end-to-end package-manager and Windows Installer checks remain pending the next CI run.
 - Phase 4 release automation: `.github/workflows/release.yml` validates tag/version/changelog consistency, runs Linux race tests, vet and govulncheck, extracts the exact Keep a Changelog section outside the GoReleaser clean directory, and publishes with pinned GoReleaser v2.20.6. Workflow syntax passes actionlint.
 - Release validation helpers: `scripts/check-release.sh` validates SemVer, VERSION, changelog section, clean source and exact tag commit. `scripts/extract-release-notes.sh` extracts only the matching version section. Both passed positive/negative fixture tests.
-- CI workflow includes Go formatting, race tests, vet, builds, pinned govulncheck, Windows AMD64/ARM64 MSI packaging smoke tests, and the separate AI-client installer module. The installer module is tested and built on native Ubuntu/Windows/macOS runners. Successful main-branch runs now publish uniquely versioned, signed development prereleases after the full validation matrix; development tags are excluded from the manual tagged-release workflow. Stable releases are explicitly marked as latest only after publication.
+- CI workflow includes Go formatting, race tests, vet, builds, pinned govulncheck, Windows AMD64/ARM64 MSI packaging smoke tests, Windows MSI lifecycle tests, Linux DEB/RPM package-manager lifecycle tests, and the separate AI-client installer module. The installer module is tested and built on native Ubuntu/Windows/macOS runners. Successful main-branch runs now publish uniquely versioned, signed development prereleases after the full validation matrix; development tags are excluded from the manual tagged-release workflow. Stable releases are explicitly marked as latest only after publication.
 - Main-branch CI passed for the release workflow fix (run `49104040247`). The first tag `v0.1.0-rc.1` passed validation and six-target builds but was not published because of an unresolved temporary-path argument. The corrected workflow was validated with a local GoReleaser snapshot and published `v0.1.0-rc.2` successfully. Release workflow run `49104234193` passed every job.

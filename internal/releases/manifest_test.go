@@ -78,6 +78,9 @@ func TestBuildManifestMapsNativePackagesAndBinaries(t *testing.T) {
 		"trmm-mcp_1.2.3_linux_arm64.rpm",
 		"trmm-mcp_1.2.3_windows_amd64.msi",
 		"trmm-mcp_1.2.3_darwin_arm64",
+		"trmm-mcp_1.2.3_linux_amd64.flatpak",
+		"trmm-mcp_1.2.3_linux_arm64.flatpak",
+		"trmm-mcp_1.2.3_darwin_amd64.pkg",
 	}
 	release := Release{
 		TagName: "v1.2.3", PublishedAt: time.Now(),
@@ -105,7 +108,7 @@ func TestBuildManifestMapsNativePackagesAndBinaries(t *testing.T) {
 	if manifest.Assets[1].Format != "binary" || manifest.Assets[1].OS != "linux" {
 		t.Fatalf("Linux binary not mapped: %+v", manifest.Assets[1])
 	}
-	if manifest.Assets[2].Format != "deb" || manifest.Assets[3].Format != "rpm" || manifest.Assets[4].Format != "msi" || manifest.Assets[5].OS != "darwin" {
+	if manifest.Assets[2].Format != "deb" || manifest.Assets[3].Format != "rpm" || manifest.Assets[4].Format != "msi" || manifest.Assets[5].OS != "darwin" || manifest.Assets[6].OS != "linux" || manifest.Assets[6].Arch != "amd64" || manifest.Assets[6].Format != "flatpak" || manifest.Assets[7].Arch != "arm64" || manifest.Assets[7].Format != "flatpak" || manifest.Assets[8].OS != "darwin" || manifest.Assets[8].Arch != "amd64" || manifest.Assets[8].Format != "pkg" {
 		t.Fatalf("native package mapping failed: %+v", manifest.Assets)
 	}
 }

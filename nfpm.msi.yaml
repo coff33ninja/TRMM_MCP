@@ -10,6 +10,9 @@ contents:
   - src: ${BINARY_PATH}
     dst: /trmm-mcp.exe
     expand: true
+  - src: ${UPDATER_PATH}
+    dst: /trmm-mcp-update.exe
+    expand: true
   - src: ./README.md
     dst: /README.md
   - src: ./CHANGELOG.md
@@ -25,6 +28,7 @@ msi:
   minimal_ui: true
   file_versions:
     /trmm-mcp.exe: ""
+    /trmm-mcp-update.exe: ""
   properties:
-    ARPCOMMENTS: "Independent MCP server for AI agents. No background service is installed."
+    ARPCOMMENTS: "Independent MCP server and verified update helper for AI agents. No background service is installed."
     ARPURLINFOABOUT: https://github.com/coff33ninja/TRMM_MCP

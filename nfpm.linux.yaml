@@ -1,0 +1,25 @@
+name: trmm-mcp
+arch: ${PACKAGE_ARCH}
+platform: linux
+version: ${PACKAGE_VERSION}
+maintainer: Agent Systems Bridge Maintainers
+vendor: Agent Systems Bridge
+homepage: https://github.com/coff33ninja/TRMM_MCP
+description: Independent, permission-conscious MCP bridge for AI agents.
+contents:
+  - src: ${BINARY_PATH}
+    dst: /usr/bin/trmm-mcp
+    expand: true
+    file_info:
+      mode: 0755
+  - src: ${UPDATER_PATH}
+    dst: /usr/bin/trmm-mcp-update
+    expand: true
+    file_info:
+      mode: 0755
+  - src: README.md
+    dst: /usr/share/doc/trmm-mcp/README.md
+  - src: CHANGELOG.md
+    dst: /usr/share/doc/trmm-mcp/CHANGELOG.md
+  - src: config.example.toml
+    dst: /usr/share/doc/trmm-mcp/config.example.toml

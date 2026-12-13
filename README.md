@@ -41,9 +41,9 @@ The optional `trmm-mcp-update` helper checks the GitHub release channel,
 verifies the signed release manifest against the exact GitHub Actions OIDC
 workflow identity, selects the matching portable core binary, and can stage it
 after explicit approval. It never replaces the running server or installs a
-package. Linux DEB/RPM packages install the helper beside the core server;
-Windows MSI remains core-only, so MSI users can download the matching helper
-executable separately from the same GitHub release. The core MCP
+package. Linux DEB/RPM and stable Windows MSI packages install the helper beside
+the core server. MSI-managed installations must be upgraded through Windows
+Installer, not the portable executable activation path. The core MCP
 `update_check` tool remains read-only and reports whether the companion helper
 is available beside the server. When found, it returns exact argument arrays
 for planning and staging so an agent can present the proposed action for
@@ -71,6 +71,20 @@ manifest, Sigstore bundle and a staging record in the user cache. Stable is the
 default channel; prereleases require an explicit channel choice. Applying an
 update and rolling back are deliberately separate future operations. See the
 [update agent specification](docs/UPDATE_AGENT_SPEC.md).
+
+## Native installers and current support
+
+| Platform | Available release artifacts | Installation and updates |
+| --- | --- | --- |
+| Windows AMD64/ARM64 | Standalone `.exe`; stable-only per-user `.msi` | MSI installs the server and updater under `%LOCALAPPDATA%\Programs\trmm-mcp`. Run a newer MSI to upgrade; uninstall through Windows Settings. MSI is not yet Authenticode-signed. |
+| Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Install the DEB with `sudo apt install ./trmm-mcp_VERSION_linux_ARCH.deb`, or the RPM with `sudo dnf install ./trmm-mcp_VERSION_linux_ARCH.rpm`. Upgrade through the same package manager. |
+| macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned `.pkg` | Install with `sudo installer -pkg ./trmm-mcp_VERSION_darwin_arm64.pkg -target /`. Not notarized; Homebrew deferred. See [macOS installer notes](docs/MACOS.md). |
+| Flatpak | Planned AMD64/ARM64 bundles | CLI-only sandboxed bundle; see [Flatpak notes](docs/FLATPAK.md). Not published yet. |
+
+Native packages do not install a background service, open ports, change firewall
+rules, or register AI clients. Linux package removal uses `sudo apt remove trmm-mcp`
+or `sudo dnf remove trmm-mcp`. MSI-managed Windows installations must be upgraded
+with Windows Installer, not the portable updater activation command.
 
 ## Current integration: Tactical RMM
 
@@ -340,7 +354,22 @@ for user-visible changes, [`VERSION`](VERSION) for the current version baseline,
 [`docs/PROJECT_VISION.md`](docs/PROJECT_VISION.md) for the product and packaging
 roadmap. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md).
 
-The first automatic development prerelease is [`v0.1.0-rc.2.dev.6.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.6.1), published after the full main-branch validation matrix and including six direct platform binaries, four Linux packages, checksums and a signed release manifest. The earlier [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2) remains as a historical candidate with its original ZIP/TAR archives. Every successful push to `main` now runs the full validation matrix and then publishes a uniquely versioned development prerelease. Pull requests do not publish releases. Development releases include direct Windows `.exe`, Linux and macOS binaries, and Linux DEB/RPM packages; they are never marked as latest and do not include MSI. Stable releases remain manually approved, include per-user Windows MSI packages (AMD64 and ARM64), and are explicitly marked as latest after successful publication. MSI packages are stable-only because Windows Installer uses a three-part numeric product version and cannot represent SemVer prerelease ordering safely. Flatpak remains deferred because sandbox restrictions conflict with a headless systems bridge's host-access needs. See the project vision and release guide for details.
+The latest automatic development prerelease is
+[`v0.1.0-rc.2.dev.15.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.15.1).
+It includes direct Windows/Linux/macOS binaries, the companion updater,
+Linux DEB/RPM packages, checksums and signed release metadata. The earlier
+[`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
+remains a historical candidate with its original ZIP/TAR archives. Every
+successful push to `main` publishes a uniquely versioned development
+prerelease after validation; pull requests do not publish releases.
+
+Stable releases remain manually approved. They add per-user Windows MSI
+packages and unsigned macOS PKG installers for AMD64/ARM64. MSI and PKG are
+stable-only because their installer version fields use numeric versioning.
+Flatpak AMD64/ARM64 bundles are now in the CI/release pipeline but are not
+published until the first end-to-end sandbox/install test passes. Homebrew is
+deferred while release assets remain private. See the project vision and
+release guide for the full packaging status.
 
 Build a local executable on Windows with:
 

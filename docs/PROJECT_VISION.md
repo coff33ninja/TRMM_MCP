@@ -163,32 +163,38 @@ Proposed direction:
 
 | Platform | Preferred deliverables | Notes |
 | --- | --- | --- |
-| Windows | Standalone `.exe`, signed `.msi` installer | MSI can install the binary, create a predictable config directory, and optionally register selected MCP clients. |
-| Linux | `.deb`, `.rpm`, portable binary | Package service/user integration only when explicitly selected. Keep user-mode stdio use simple. |
-| macOS | Standalone binary and signed/notarized `.pkg` | Evaluate Homebrew distribution as a supplementary channel. |
+| Windows | Standalone `.exe`, per-user `.msi` installer | MSI installs the core executable and companion updater; it does not create a service or register clients. Authenticode signing remains pending. |
+| Linux | `.deb`, `.rpm`, Flatpak CLI bundle, portable binary | DEB/RPM are native host packages. Flatpak is optional and network-only sandboxed; it does not receive broad host access. |
+| macOS | Standalone binary and stable-only `.pkg` | PKG is currently unsigned/not notarized; Homebrew waits for public release hosting. |
 | Cross-platform | Checksums, release manifest, SBOM and provenance | Every artifact must map to the same immutable source tag. |
 
 ### Flatpak decision
 
-Flatpak is not a default target for the current headless MCP server. Flatpak's
-sandbox can make it difficult for an MCP process to access host tools, local
-files and other applications in the way a systems bridge is expected to.
-A Flatpak may make sense later for a desktop companion or installer UI, or
-with a carefully designed portal/permission model. Do not promise a Flatpak
-package until that access model has been proven on real AI clients.
+Flatpak is an optional CLI distribution for the headless MCP server, not a
+desktop application. It can be launched by a host MCP client through
+`flatpak run` while keeping the server inside its own sandbox. The bundle is
+limited to network access for remote APIs. Configuration, cache and staging
+files remain in Flatpak's private per-app XDG directories. It receives no
+`home`, `host`, device, D-Bus, service or broad filesystem permissions.
+
+The GitHub release bundle is architecture-specific and uses the Freedesktop
+Platform runtime. Updates must be performed by reinstalling the newer bundle
+through Flatpak, never by replacing files inside `/app`. The companion updater
+may inspect and stage signed releases, but it must not activate a Flatpak-managed
+installation. A Flathub submission is a separate future task because it must
+build from source and meet Flathub's additional requirements.
 
 ### Packaging rules
 
 - Do not treat a ZIP archive as the preferred Windows user experience.
 - Keep a standalone `.exe` available for portable/manual setup.
-- Add MSI only after install, upgrade, repair, uninstall, signing and rollback
-  tests exist.
-- Prefer native Linux packages over Flatpak for a headless system utility.
+- Keep MSI stable-only and require disposable install, upgrade, repair and uninstall tests before treating it as production-ready. Authenticode signing and rollback validation remain release-readiness work.
+- Keep Flatpak optional and sandboxed; use DEB/RPM where host-level package integration is required.
 - Do not create packages that install a service, open a network port, alter
   firewall rules, or register clients without explicit opt-in.
 - Never bundle API credentials or machine-specific configuration.
 - Package names, executable names and config paths must be stable and
-  documented before the first native installer is published.
+  documented before the first stable native installer release.
 
 ## 5. Machine-readable release intelligence
 
@@ -318,14 +324,18 @@ Never use a real user's AI configuration as an unbacked test fixture.
 
 - [x] Configure first-class standalone Windows AMD64/ARM64 executables.
 - [x] Configure Linux AMD64/ARM64 DEB/RPM packages and portable binaries.
-- [x] Design per-user Windows MSI packages for AMD64/ARM64; stable releases
-  only. Local tests passed for install, 0.1.0-to-0.1.1 upgrade and uninstall.
-  Installer rollback testing remains open.
+- [ ] Pass disposable DEB/RPM install, upgrade and removal tests in CI.
+- [x] Design per-user Windows MSI packages for AMD64/ARM64; stable releases only. Packages include the core server and updater helper.
+- [ ] Pass disposable Windows Installer install, major-upgrade, repair and uninstall tests in CI.
+- [ ] Add Authenticode signing and validate rollback/recovery behavior.
 - [x] Remove ZIP/TAR archives from the next-release GoReleaser configuration.
-- [x] Defer Flatpak until the host-access and permission model is demonstrated.
-- [ ] Verify direct binaries, Linux packages and stable MSI assets are uploaded
-  and checksummed in a real tagged release.
-- [ ] Evaluate macOS PKG signing/notarization and Homebrew.
+- [x] Implement the optional AMD64/ARM64 Flatpak bundle builder, network-only permission model and operator documentation.
+- [ ] Pass Flatpak runtime/install smoke tests in CI and publish the first bundles.
+- [x] Verify direct binaries, Linux packages, checksums and signed metadata in an automatic development release.
+- [ ] Validate stable-only MSI upload and checksum/signature coverage in a stable tagged release.
+- [x] Add macOS AMD64/ARM64 PKG builder and lifecycle test coverage.
+- [ ] Pass macOS PKG install, upgrade, reinstall and uninstall tests in CI.
+- [ ] Configure Apple Developer ID signing/notarization and evaluate a public Homebrew tap.
 
 ### Phase D: Separate AI-client installer
 

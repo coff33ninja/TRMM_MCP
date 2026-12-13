@@ -71,10 +71,11 @@ jobs:
           GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-arm64.exe" ./cmd/trmm-mcp
           GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-update-amd64.exe" ./cmd/trmm-mcp-update
           GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-update-arm64.exe" ./cmd/trmm-mcp-update
-          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-amd64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-amd64.msi" amd64
-          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-arm64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-arm64.msi" arm64
+          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-amd64.exe" UPDATER_PATH="$RUNNER_TEMP/trmm-mcp-update-amd64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-amd64.msi" amd64
+          PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-arm64.exe" UPDATER_PATH="$RUNNER_TEMP/trmm-mcp-update-arm64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-arm64.msi" arm64
           test -s "$RUNNER_TEMP/trmm-mcp-amd64.msi"
           test -s "$RUNNER_TEMP/trmm-mcp-arm64.msi"
+
 
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
@@ -130,6 +131,25 @@ jobs:
       - name: Build signed updater helper
         run: go build -trimpath ./cmd/trmm-mcp-update
 
+      - name: Test Windows MSI install, upgrade, repair and uninstall
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: ./scripts/test-msi-lifecycle.ps1
+
+      - name: Test Linux DEB/RPM and Flatpak install, upgrade and removal
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bash -n scripts/test-linux-package-lifecycle.sh
+          sudo apt-get update
+          sudo apt-get install -y rpm flatpak
+          bash scripts/test-linux-package-lifecycle.sh
+          bash -n scripts/build-flatpak.sh scripts/test-flatpak-lifecycle.sh
+          bash scripts/test-flatpak-lifecycle.sh
+      - name: Test macOS PKG install, upgrade, reinstall and uninstall
+        if: matrix.os == 'macos-latest'
+        run: |
+          bash -n scripts/build-macos-pkg.sh scripts/test-macos-pkg-lifecycle.sh
+          bash scripts/test-macos-pkg-lifecycle.sh
       - name: Run AI-client installer tests
         working-directory: client-installer
         run: go test -count=1 ./...

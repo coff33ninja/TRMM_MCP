@@ -1,0 +1,64 @@
+# macOS PKG installer
+
+**Status:** stable-only unsigned installer. The build and lifecycle tests are included in CI; the first full run is pending. The package is functional, but it is not signed with an
+Apple Developer ID Installer certificate and is not notarized. The signed
+release manifest protects the downloaded artifact's identity; it does not
+satisfy Gatekeeper.
+
+## Install
+
+Download the package matching the Mac's architecture and install it:
+
+```sh
+sudo installer -pkg ./trmm-mcp_VERSION_darwin_arm64.pkg -target /
+```
+
+Use the `darwin_amd64` package for Intel Macs. The installer places the server
+and updater in `/usr/local/bin` and documentation in
+`/usr/local/share/doc/trmm-mcp`. It does not create a daemon, service, firewall
+rule or AI-client registration.
+
+Because the package is unsigned and not notarized, macOS may block an installer
+downloaded from the internet. The user must explicitly approve the installer
+through macOS Security & Privacy controls. Do not disable Gatekeeper globally.
+
+## Configuration
+
+The Go application uses the macOS user configuration directory. Create the
+example configuration at the explicit path:
+
+```sh
+trmm-mcp -config "$HOME/Library/Application Support/trmm-mcp/config.toml" -init
+```
+
+Edit the file and add the Tactical API URL/key as required. Keep credentials
+out of the MCP client's registration file.
+
+## Upgrade
+
+Install the newer stable PKG with the same command. The package identifier is
+`io.github.coff33ninja.trmm-mcp`; the installer records the package receipt and
+replaces the two executables.
+
+## Uninstall
+
+The PKG has no custom uninstall UI. Remove its installed payload and receipt:
+
+```sh
+sudo rm -f /usr/local/bin/trmm-mcp /usr/local/bin/trmm-mcp-update
+sudo rm -rf /usr/local/share/doc/trmm-mcp
+sudo pkgutil --forget io.github.coff33ninja.trmm-mcp
+```
+
+The user's configuration under `~/Library/Application Support/trmm-mcp` is
+left intact. Remove it separately only if you also want to delete settings and
+credentials.
+
+## Distribution limitations
+
+- Stable-only PKG packages are built for Intel AMD64 and Apple Silicon ARM64.
+- Apple Developer ID signing and notarization remain pending because the
+  project has no configured signing identity or notarization credentials.
+- Homebrew distribution is deferred while the source/release repository is
+  private. A formula that points at private release assets would not be a
+  reliable public `brew install` experience.
