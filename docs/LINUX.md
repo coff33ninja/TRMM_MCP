@@ -69,3 +69,7 @@ Package removal deletes the package-managed executables and documentation. The u
 ## Update safety
 
 The companion updater verifies signed release metadata and stages portable artifacts after explicit approval. It does not replace DEB/RPM-managed files. Always update these installations through `apt`, `dnf`, or the corresponding package manager so the package database remains accurate.
+
+## CI validation coverage
+
+DEB and RPM packages are produced for AMD64 and ARM64. The install, upgrade and removal lifecycle currently runs on an AMD64 Ubuntu runner; ARM64 package generation is validated, but the packages are not yet installed on native ARM64 Linux hardware in CI. Flatpak has a separate validation note in [the Flatpak guide](FLATPAK.md).

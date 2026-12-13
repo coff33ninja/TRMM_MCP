@@ -62,3 +62,7 @@ credentials.
 - Homebrew distribution is deferred while the source/release repository is
   private. A formula that points at private release assets would not be a
   reliable public `brew install` experience.
+
+## CI validation coverage
+
+The release workflow builds both AMD64 and ARM64 PKG installers. The current PKG install, upgrade, reinstall and uninstall lifecycle test runs on the native architecture of the hosted macOS runner; CI does not yet run a separate full lifecycle on both architectures.

@@ -247,6 +247,10 @@ jobs:
           (cd "$RUNNER_TEMP" && sha256sum release-manifest.json release-manifest.sigstore.json >> "$GITHUB_WORKSPACE/dist/checksums.txt")
           gh release upload "${GITHUB_REF_NAME}" "$manifest" "$bundle" dist/checksums.txt --repo "${GITHUB_REPOSITORY}" --clobber
 
+      - name: Verify published release checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/verify-published-release-checksums.sh "${GITHUB_REF_NAME}" "${GITHUB_REPOSITORY}"
       - name: Mark stable release as latest
         if: ${{ !contains(github.ref_name, '-') }}
         env:

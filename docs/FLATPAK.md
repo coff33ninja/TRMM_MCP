@@ -1,6 +1,6 @@
 # Flatpak distribution
 
-**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.20.1`.
+**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.22.1`.
 Both AMD64 and ARM64 bundles are attached to the signed release. CI passed
 bundle creation, install, upgrade, app-private configuration persistence,
 permission checks and uninstall. The bundle is not published on Flathub.
@@ -107,3 +107,7 @@ configuration, cache and staged update data.
 
 See the [Flatpak sandbox permission guide](https://docs.flatpak.org/en/latest/sandbox-permissions.html)
 and [manifest documentation](https://docs.flatpak.org/en/latest/manifests.html).
+
+## CI validation coverage
+
+CI builds both `x86_64` and `aarch64` bundles. The complete install, upgrade/reinstall, app-private configuration persistence, permission and uninstall lifecycle currently runs on an `x86_64` runner. The ARM64 bundle is built and checked as an artifact, but is not executed on native ARM64 hardware in CI yet.

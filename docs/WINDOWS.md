@@ -66,7 +66,7 @@ msiexec.exe /i .\trmm-mcp_NEW_VERSION_windows_amd64.msi /qn /norestart
 
 ## Uninstall
 
-Use **Settings → Apps → Installed apps → trmm-mcp → Uninstall**, or run:
+Use Windows Installer with the same MSI package file. Run:
 
 ```powershell
 msiexec.exe /x .\trmm-mcp_VERSION_windows_amd64.msi /qn /norestart
@@ -81,3 +81,7 @@ Uninstall removes the package-managed executables and documentation. User config
 - MSI upgrades and uninstall must be performed through Windows Installer.
 - No service, scheduled task, firewall exception, PATH mutation or AI-client registration is created.
 - The companion updater can stage verified releases. Its explicit activation path is for portable Windows EXE installs only and rejects MSI-managed installations.
+
+## CI validation coverage
+
+CI smoke-builds both AMD64 and ARM64 MSI packages. The full install, major-upgrade, repair and uninstall lifecycle currently runs on an AMD64 Windows runner. The ARM64 MSI is package-built and checked for a valid output, but is not yet installed on native ARM64 Windows hardware in CI.

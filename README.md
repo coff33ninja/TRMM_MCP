@@ -358,7 +358,7 @@ The first automatic development prerelease containing Flatpak bundles is
 [`v0.1.0-rc.2.dev.18.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.18.1).
 It includes direct Windows/Linux/macOS binaries, the companion updater,
 Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed
-release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.20.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.20.1), published with signed metadata and verified artifact staging. The earlier
+release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.22.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.22.1), published with signed metadata and verified artifact staging. The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
 remains a historical candidate with its original ZIP/TAR archives. Every
 successful push to `main` publishes a uniquely versioned development

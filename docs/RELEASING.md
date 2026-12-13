@@ -162,13 +162,13 @@ cannot be represented by MSI's three-part numeric product version.
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Run `49135328936` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
+successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Run `49139423098` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
 The first automatic publication predates the updater helper and therefore
 contains only the six core binaries. Subsequent releases publish six additional
 updater binaries, and Linux DEB/RPM packages include the helper. The latest
-automatic prerelease (`v0.1.0-rc.2.dev.20.1`) contains both components, four
+automatic prerelease (`v0.1.0-rc.2.dev.22.1`) contains both components, four
 Linux packages, two Flatpak bundles, checksums and signed manifest metadata. A manual stable-tag run
 is still required to validate stable-only MSI and macOS PKG publication; the development
 workflow's signing and identity verification have passed end-to-end.
@@ -176,7 +176,7 @@ workflow's signing and identity verification have passed end-to-end.
 Flatpak bundle generation is implemented in `scripts/build-flatpak.sh` and
 included in CI/release automation. It packages AMD64/ARM64 CLI bundles with
 network-only permissions and app-private XDG configuration. The lifecycle
-suite passed in run `49135328936`; both bundles are published in development
+suite passed in run `49139423098`; both bundles are published in development
 prereleases and included in stable/RC release automation. They are not on
 Flathub. Package-managed updates use Flatpak's own install/reinstall
 mechanism, never binary replacement. See [`FLATPAK.md`](FLATPAK.md). A
@@ -325,7 +325,7 @@ must not silently fall back to a hardcoded version.
 - **Linux DEB/RPM:** disposable Ubuntu CI tests passed package installation, upgrade and removal through `dpkg` and `rpm`.
 - **Flatpak:** AMD64/ARM64 CLI bundles are built with network-only permissions and app-private configuration. CI passed bundle creation, install, upgrade/reinstall, configuration persistence, permission checks and uninstall. The first automatic development release containing Flatpak is `v0.1.0-rc.2.dev.18.1`; bundles are also included in tagged RC/stable automation. They are not published on Flathub.
 - **macOS PKG:** stable-only AMD64/ARM64 packages install the server and updater under `/usr/local/bin`. Native macOS CI passed install, upgrade, reinstall/repair and uninstall. Packages are currently unsigned and not notarized; Apple Developer ID signing remains pending.
-- **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49137733541` passed the complete matrix and published the 21-asset `v0.1.0-rc.2.dev.20.1` release; its manifest lists 18 payload artifacts.
+- **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49139423098` passed the complete matrix and published the 21-asset `v0.1.0-rc.2.dev.22.1` release; its manifest lists 18 payload artifacts.
 - **Installer lifecycle CI:** `scripts/test-msi-lifecycle.ps1`, `scripts/test-linux-package-lifecycle.sh`, `scripts/test-flatpak-lifecycle.sh` and `scripts/test-macos-pkg-lifecycle.sh` run only on disposable GitHub-hosted runners. They must never install packages on a developer workstation or the user's KUSANAGI machine.
 - **Update activation:** the separate updater verifies and stages signed portable binaries. Explicit Windows portable EXE activation re-verifies the manifest, rejects MSI-managed and standard Program Files installs, retains a rollback copy and restores the prior executable if post-swap version/commit verification fails. MSI/DEB/RPM/PKG/Flatpak updates remain the responsibility of their native installer/package manager.
 - **Deferred distribution/signing:** Authenticode signing, Apple Developer ID signing/notarization, a public Homebrew tap, and Flathub publication remain deferred. The GitHub-hosted Flatpak bundles are available directly from releases.
