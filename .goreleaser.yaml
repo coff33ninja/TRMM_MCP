@@ -24,10 +24,35 @@ builds:
       - -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  - id: trmm-mcp-update
+    main: ./cmd/trmm-mcp-update
+    binary: trmm-mcp-update
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Version={{ .Version }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Date={{ .Date }}
+      - -X github.com/coff33ninja/trmm-mcp/internal/version.Dirty=false
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
 archives:
-  # Publish the executable directly. Native packages are built separately
-  # below; no ZIP/TAR archive is required to run the core MCP server.
+  # Publish both executables directly. Native packages are built separately
+  # below; no ZIP/TAR archive is required to run the MCP server or updater.
   - id: binary
+    ids:
+      - trmm-mcp
+      - trmm-mcp-update
     formats:
       - binary
     name_template: "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
@@ -37,6 +62,7 @@ nfpms:
     package_name: trmm-mcp
     ids:
       - trmm-mcp
+      - trmm-mcp-update
     formats:
       - deb
       - rpm

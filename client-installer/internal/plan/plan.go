@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/cliadapter"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
 )
@@ -84,7 +85,7 @@ func Build(req Request) (Report, error) {
 		BinaryPath:    filepath.Clean(req.BinaryPath),
 		Arguments:     serverArgs,
 		Plans:         make([]ClientPlan, 0, len(req.Clients)),
-		Notice:        "Preview only. Supported JSON file adapters read configuration to detect conflicts; no configuration is changed. CLI-managed adapters are not yet queried for existing registrations.",
+		Notice:        "Preview only. JSON and TOML adapters inspect only the selected registration without changing configuration. Claude Code and Codex CLI apply paths use the official client CLI after independent conflict preflight; existing registration values and secrets are not copied into installer output.",
 	}
 
 	for _, client := range req.Clients {
@@ -104,16 +105,36 @@ func Build(req Request) (Report, error) {
 
 		item.Action = "would-register"
 		switch client.ID {
-		case "claude-code":
+		case "claude-code", "codex-cli":
 			if !hasCLI(&item, client.Executable) {
 				break
 			}
-			item.Arguments = append([]string{"mcp", "add", "--transport", "stdio", "--scope", "user", req.ServerName, "--", req.BinaryPath}, serverArgs...)
-		case "codex-cli":
-			if !hasCLI(&item, client.Executable) {
+			item.Method = "cli"
+			item.Arguments, _ = cliadapter.BuildAddArgs(client.ID, req.ServerName, req.BinaryPath, serverArgs)
+			if len(client.ConfigPaths) == 0 {
+				item.ConflictCheck = "failed"
+				item.Action = "conflict"
+				item.Notes = append(item.Notes, "No supported user configuration path was detected; refusing to offer an apply plan.")
 				break
 			}
-			item.Arguments = append([]string{"mcp", "add", req.ServerName, "--", req.BinaryPath}, serverArgs...)
+			item.ConfigPath = client.ConfigPaths[0]
+			status, reason, inspectErr := cliadapter.Inspect(client.ID, item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs)
+			if inspectErr != nil {
+				item.ConflictCheck = "failed"
+				item.Action = "conflict"
+				item.Notes = append(item.Notes, inspectErr.Error())
+				break
+			}
+			item.ConflictCheck = "performed"
+			switch status {
+			case "already-managed":
+				item.Action = "already-configured"
+			case "conflict":
+				item.Action = "conflict"
+				item.Notes = append(item.Notes, reason)
+			default:
+				item.Notes = append(item.Notes, reason)
+			}
 		case "opencode":
 			if !hasCLI(&item, client.Executable) {
 				break

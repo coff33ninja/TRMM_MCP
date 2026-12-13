@@ -1,0 +1,412 @@
+package cliadapter
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
+	"github.com/pelletier/go-toml/v2"
+)
+
+type Runner interface {
+	Run(ctx context.Context, executable string, args ...string) ([]byte, []byte, error)
+}
+
+type ExecRunner struct{}
+
+func (ExecRunner) Run(ctx context.Context, executable string, args ...string) ([]byte, []byte, error) {
+	cmd := exec.CommandContext(ctx, executable, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+type Transaction struct {
+	SchemaVersion  int    `json:"schema_version"`
+	ClientID       string `json:"client_id"`
+	ConfigPath     string `json:"config_path"`
+	BackupPath     string `json:"backup_path"`
+	OriginalExists bool   `json:"original_exists"`
+	OriginalMode   uint32 `json:"original_mode,omitempty"`
+	OriginalBase64 string `json:"original_base64,omitempty"`
+	AppliedSHA256  string `json:"applied_sha256"`
+	ServerName     string `json:"server_name"`
+	CreatedAt      string `json:"created_at"`
+	Status         string `json:"status"`
+}
+
+type Result struct {
+	ClientID   string `json:"client_id"`
+	ConfigPath string `json:"config_path"`
+	BackupPath string `json:"backup_path,omitempty"`
+	Status     string `json:"status"`
+	SHA256     string `json:"sha256,omitempty"`
+}
+
+func Supported(id string) bool {
+	return id == "claude-code" || id == "codex-cli"
+}
+
+func BuildAddArgs(id, name, binary string, serverArgs []string) ([]string, error) {
+	if !validName(name) || !filepath.IsAbs(binary) {
+		return nil, fmt.Errorf("server name and absolute binary path are required")
+	}
+	args := []string{"mcp", "add"}
+	switch id {
+	case "claude-code":
+		args = append(args, "--transport", "stdio", "--scope", "user", name, "--", binary)
+	case "codex-cli":
+		args = append(args, name, "--", binary)
+	default:
+		return nil, fmt.Errorf("CLI registration is not supported for client %q", id)
+	}
+	return append(args, serverArgs...), nil
+}
+
+func Apply(ctx context.Context, runner Runner, id, cliPath, configPath, backupPath, name, binary string, serverArgs []string) (Result, error) {
+	if runner == nil {
+		return Result{}, fmt.Errorf("CLI runner is required")
+	}
+	if !Supported(id) {
+		return Result{}, fmt.Errorf("CLI registration is not supported for client %q", id)
+	}
+	args, err := BuildAddArgs(id, name, binary, serverArgs)
+	if err != nil {
+		return Result{}, err
+	}
+	if !filepath.IsAbs(cliPath) || !filepath.IsAbs(configPath) || !filepath.IsAbs(backupPath) {
+		return Result{}, fmt.Errorf("CLI, config and backup paths must be absolute")
+	}
+	cliPath, configPath, backupPath = filepath.Clean(cliPath), filepath.Clean(configPath), filepath.Clean(backupPath)
+	if samePath(configPath, backupPath) {
+		return Result{}, fmt.Errorf("backup path must differ from client configuration")
+	}
+	if runtime.GOOS == "windows" {
+		ext := strings.ToLower(filepath.Ext(cliPath))
+		if ext == ".cmd" || ext == ".bat" {
+			return Result{}, fmt.Errorf("refusing shell-based CLI shim %q; a native executable is required", ext)
+		}
+	}
+	if err := regularFile(cliPath); err != nil {
+		return Result{}, fmt.Errorf("client CLI: %w", err)
+	}
+	if err := regularFile(binary); err != nil {
+		return Result{}, fmt.Errorf("server binary: %w", err)
+	}
+	original, existed, mode, err := snapshot(configPath)
+	if err != nil {
+		return Result{}, err
+	}
+	inspection, reason, err := Inspect(id, configPath, name, binary, serverArgs)
+	if err != nil {
+		return Result{}, fmt.Errorf("cannot safely inspect existing registration: %w", err)
+	}
+	if inspection == "already-managed" {
+		return Result{ClientID: id, ConfigPath: configPath, Status: "already-managed"}, nil
+	}
+	if inspection == "conflict" {
+		return Result{}, fmt.Errorf("%s", reason)
+	}
+	tx := Transaction{
+		SchemaVersion: 1, ClientID: id, ConfigPath: configPath, BackupPath: backupPath,
+		OriginalExists: existed, OriginalMode: uint32(mode.Perm()),
+		OriginalBase64: base64.StdEncoding.EncodeToString(original),
+		ServerName:     name, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Status: "prepared",
+	}
+	if err := writeTransaction(tx, true); err != nil {
+		return Result{}, fmt.Errorf("create protected transaction backup: %w", err)
+	}
+	if err := verifySnapshot(configPath, existed, original); err != nil {
+		_ = os.Remove(backupPath)
+		return Result{}, fmt.Errorf("client configuration changed during preflight: %w", err)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, stderr, runErr := runner.Run(runCtx, cliPath, args...)
+	current, currentExists, _, snapErr := snapshot(configPath)
+	if snapErr != nil {
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("CLI returned; could not inspect resulting config (backup retained): %w", snapErr)
+	}
+	if currentExists == existed && bytes.Equal(current, original) && runErr == nil {
+		tx.AppliedSHA256 = hashBytes(current)
+		tx.Status = "cli-no-change"
+		if err := writeTransaction(tx, false); err != nil {
+			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("CLI made no detectable config change and transaction could not be finalized: %w", err)
+		}
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("client CLI reported success but did not change the expected config file; verify its configuration path (backup: %s)", backupPath)
+	}
+	sum := sha256.Sum256(current)
+	tx.AppliedSHA256 = hex.EncodeToString(sum[:])
+	tx.Status = "applied"
+	if runErr != nil {
+		tx.Status = "cli-error"
+	}
+	if err := writeTransaction(tx, false); err != nil {
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("could not finalize transaction backup; original snapshot retained at %s: %w", backupPath, err)
+	}
+	result := Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}
+	if runErr != nil {
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			message = runErr.Error()
+		}
+		return result, fmt.Errorf("client CLI rejected registration: %s (recovery backup: %s)", message, backupPath)
+	}
+	if !currentExists {
+		return result, fmt.Errorf("client CLI reported success but the expected configuration file was not created (backup: %s)", backupPath)
+	}
+	return result, nil
+}
+
+func Undo(backupPath string) (Result, error) {
+	if !filepath.IsAbs(backupPath) {
+		return Result{}, fmt.Errorf("backup path must be absolute")
+	}
+	backupPath = filepath.Clean(backupPath)
+	backupInfo, err := os.Lstat(backupPath)
+	if err != nil {
+		return Result{}, err
+	}
+	if backupInfo.Mode()&os.ModeSymlink != 0 || !backupInfo.Mode().IsRegular() {
+		return Result{}, fmt.Errorf("transaction backup must be a regular non-symlink file")
+	}
+	data, err := os.ReadFile(backupPath)
+	if err != nil {
+		return Result{}, err
+	}
+	var tx Transaction
+	if err := json.Unmarshal(data, &tx); err != nil {
+		return Result{}, fmt.Errorf("invalid CLI transaction backup: %w", err)
+	}
+	if tx.SchemaVersion != 1 || !Supported(tx.ClientID) || !filepath.IsAbs(tx.ConfigPath) ||
+		!samePath(tx.BackupPath, backupPath) || len(tx.AppliedSHA256) != 64 || tx.Status == "prepared" {
+		return Result{}, fmt.Errorf("unsupported, incomplete or invalid CLI transaction backup")
+	}
+	current, exists, _, err := snapshot(tx.ConfigPath)
+	if err != nil {
+		return Result{}, err
+	}
+	if !exists {
+		if tx.OriginalExists || hashBytes(nil) != tx.AppliedSHA256 {
+			return Result{}, fmt.Errorf("client configuration is missing or changed; refusing to assume it is unchanged")
+		}
+		return Result{ClientID: tx.ClientID, ConfigPath: tx.ConfigPath, BackupPath: backupPath, Status: "undone", SHA256: tx.AppliedSHA256}, nil
+	}
+	if hashBytes(current) != tx.AppliedSHA256 {
+		return Result{}, fmt.Errorf("client configuration changed after apply; refusing to overwrite user changes")
+	}
+	if tx.OriginalExists {
+		original, err := base64.StdEncoding.DecodeString(tx.OriginalBase64)
+		if err != nil {
+			return Result{}, fmt.Errorf("invalid original config snapshot: %w", err)
+		}
+		mode := os.FileMode(tx.OriginalMode).Perm()
+		if mode == 0 {
+			mode = 0o600
+		}
+		if err := atomicReplace(tx.ConfigPath, original, mode); err != nil {
+			return Result{}, err
+		}
+	} else if err := os.Remove(tx.ConfigPath); err != nil {
+		return Result{}, err
+	}
+	return Result{ClientID: tx.ClientID, ConfigPath: tx.ConfigPath, BackupPath: backupPath, Status: "undone", SHA256: tx.AppliedSHA256}, nil
+}
+
+func writeTransaction(tx Transaction, exclusive bool) error {
+	data, err := json.MarshalIndent(tx, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(tx.BackupPath), 0o700); err != nil {
+		return err
+	}
+	if exclusive {
+		f, err := os.OpenFile(tx.BackupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(data); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tx.BackupPath)
+			return err
+		}
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			_ = os.Remove(tx.BackupPath)
+			return err
+		}
+		return f.Close()
+	}
+	return atomicReplace(tx.BackupPath, data, 0o600)
+}
+
+func Inspect(id, path, name, binary string, args []string) (string, string, error) {
+	if !Supported(id) || !filepath.IsAbs(path) {
+		return "", "", fmt.Errorf("supported client ID and absolute config path are required")
+	}
+	if id == "claude-code" {
+		result := configedit.Inspect(path, name, binary, args)
+		if result.Status == "invalid-config" || result.Status == "unreadable" {
+			return "", "", fmt.Errorf("%s: %s", result.Status, result.Reason)
+		}
+		return result.Status, result.Reason, nil
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return "not-present", "Codex config file does not exist yet", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var root map[string]any
+	if err := toml.Unmarshal(data, &root); err != nil {
+		return "", "", fmt.Errorf("invalid Codex TOML configuration: %w", err)
+	}
+	servers := map[string]any{}
+	if raw, exists := root["mcp_servers"]; exists {
+		var ok bool
+		servers, ok = raw.(map[string]any)
+		if !ok {
+			return "", "", fmt.Errorf("Codex mcp_servers setting must be a TOML table")
+		}
+	}
+	entry, exists := servers[name]
+	if !exists {
+		return "not-present", "server name is not present in mcp_servers", nil
+	}
+	server, ok := entry.(map[string]any)
+	if !ok || len(server) != 2 {
+		return "conflict", "existing Codex entry has unsupported fields or is not a stdio registration", nil
+	}
+	command, _ := server["command"].(string)
+	var currentArgs []string
+	if values, ok := server["args"].([]any); ok {
+		for _, value := range values {
+			text, ok := value.(string)
+			if !ok {
+				return "conflict", "existing Codex entry contains unsupported arguments", nil
+			}
+			currentArgs = append(currentArgs, text)
+		}
+	}
+	if command == binary && equalArgs(currentArgs, args) {
+		return "already-managed", "an identical Codex registration already exists", nil
+	}
+	return "conflict", "server name exists in Codex with a different command or arguments; refusing to overwrite", nil
+}
+
+func equalArgs(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func hashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func snapshot(path string) ([]byte, bool, os.FileMode, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, false, 0o600, nil
+	}
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, false, 0, fmt.Errorf("client config must be a regular non-symlink file")
+	}
+	data, err := os.ReadFile(path)
+	return data, err == nil, info.Mode().Perm(), err
+}
+
+func verifySnapshot(path string, existed bool, original []byte) error {
+	current, exists, _, err := snapshot(path)
+	if err != nil {
+		return err
+	}
+	if exists != existed || !bytes.Equal(current, original) {
+		return fmt.Errorf("configuration contents changed after snapshot")
+	}
+	return nil
+}
+
+func regularFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("path is not a regular file")
+	}
+	return nil
+}
+
+func atomicReplace(path string, data []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".trmm-mcp-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(mode.Perm()); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return replaceFile(tmp, path)
+}
+
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func validName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func init() { _ = hex.EncodeToString }

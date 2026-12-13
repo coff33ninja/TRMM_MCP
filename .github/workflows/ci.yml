@@ -61,11 +61,16 @@ jobs:
       - name: Build server
         run: go build -trimpath -o /tmp/trmm-mcp ./cmd/trmm-mcp
 
+      - name: Build signed updater helper
+        run: go build -trimpath -o /tmp/trmm-mcp-update ./cmd/trmm-mcp-update
+
       - name: Smoke-test Windows MSI packaging
         shell: bash
         run: |
           GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-amd64.exe" ./cmd/trmm-mcp
           GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-arm64.exe" ./cmd/trmm-mcp
+          GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-update-amd64.exe" ./cmd/trmm-mcp-update
+          GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/trmm-mcp-update-arm64.exe" ./cmd/trmm-mcp-update
           PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-amd64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-amd64.msi" amd64
           PACKAGE_VERSION=0.1.0 BINARY_PATH="$RUNNER_TEMP/trmm-mcp-arm64.exe" bash scripts/package-msi.sh "$RUNNER_TEMP/trmm-mcp-arm64.msi" arm64
           test -s "$RUNNER_TEMP/trmm-mcp-amd64.msi"
@@ -121,6 +126,9 @@ jobs:
 
       - name: Build server
         run: go build -trimpath ./cmd/trmm-mcp
+
+      - name: Build signed updater helper
+        run: go build -trimpath ./cmd/trmm-mcp-update
 
       - name: Run AI-client installer tests
         working-directory: client-installer

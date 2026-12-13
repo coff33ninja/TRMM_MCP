@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,15 +30,54 @@ type updateCheckInput struct {
 	Channel string `json:"channel,omitempty" jsonschema:"update channel: stable or prerelease (default stable)"`
 }
 
+type updaterHelper struct {
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Path      string `json:"path,omitempty"`
+}
+
+func updaterHelperInfo() updaterHelper {
+	name := "trmm-mcp-update"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	override := strings.TrimSpace(os.Getenv("TRMM_MCP_UPDATE_PATH"))
+	executable, _ := os.Executable()
+	candidate := override
+	if candidate == "" && executable != "" {
+		candidate = filepath.Join(filepath.Dir(executable), name)
+	}
+	path, ok := resolveUpdaterHelper(candidate, runtime.GOOS)
+	return updaterHelper{Name: name, Available: ok, Path: path}
+}
+
+func resolveUpdaterHelper(candidate, goos string) (string, bool) {
+	if candidate == "" || !filepath.IsAbs(candidate) {
+		return "", false
+	}
+	path, err := filepath.Abs(candidate)
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	if goos != "windows" && info.Mode().Perm()&0o111 == 0 {
+		return "", false
+	}
+	return path, true
+}
+
 func (s *Server) registerReleaseTools(srv *mcp.Server) {
 	addReadTool(srv, "project_info", "Describe this independent MCP project, its current build identity, source repository and release intelligence capabilities. Does not contact the Tactical RMM API.", s.toolProjectInfo)
 	addReadTool(srv, "release_latest", "Read the latest published project release for the stable or prerelease channel from the official GitHub repository. Returns release notes and, when published, the validated machine-readable artifact manifest. Read-only; requires outbound GitHub API access.", s.toolReleaseLatest)
 	addReadTool(srv, "release_history", "Read a bounded history of published project releases. Supports all, stable or prerelease channels. Read-only; requires outbound GitHub API access.", s.toolReleaseHistory)
 	addReadTool(srv, "release_notes", "Read the exact release notes for a published semantic version or tag. Read-only; requires outbound GitHub API access.", s.toolReleaseNotes)
-	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Reports whether an update is available; it never downloads, installs or changes files.", s.toolUpdateCheck)
+	addReadTool(srv, "update_check", "Compare this running build with the latest release on the selected channel. Also reports whether the companion signed updater helper is available and the commands to plan or stage an update. This tool itself is read-only; staging requires the separate helper and explicit approval.", s.toolUpdateCheck)
 }
 func (s *Server) toolProjectInfo(_ context.Context, _ *mcp.CallToolRequest, _ projectInfoInput) (*mcp.CallToolResult, any, error) {
-	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "update_installation": "not supported; update checks are read-only"}
+	info := map[string]any{"project": "Agent Systems Bridge", "component": "core-mcp", "repository": "https://github.com/" + releases.DefaultRepository, "module": "github.com/coff33ninja/trmm-mcp", "independent": true, "tactical_rmm_affiliation": false, "first_integration": "Tactical RMM API adapter", "version": version.Version, "commit": version.Commit, "build_time_utc": version.Date, "dirty": version.Dirty, "release_manifest_schema": 1, "release_channels": []string{"stable", "prerelease"}, "update_installation": "not supported; the companion updater can verify and stage portable binaries after explicit approval, but does not install or replace the running server", "updater_helper": updaterHelperInfo()}
 	return s.jsonResponse(info)
 }
 func (s *Server) toolReleaseLatest(ctx context.Context, _ *mcp.CallToolRequest, in releaseLatestInput) (*mcp.CallToolResult, any, error) {
@@ -137,7 +179,27 @@ func (s *Server) toolUpdateCheck(ctx context.Context, _ *mcp.CallToolRequest, in
 	if latest == nil {
 		return nil, nil, fmt.Errorf("no published %s release was found", channel)
 	}
-	result := map[string]any{"installed_version": version.Version, "latest_version": strings.TrimPrefix(latest.TagName, "v"), "channel": channel, "latest_release_url": latest.HTMLURL, "release_notes_tool": "release_notes", "update_available": false, "comparison": "unavailable"}
+	helper := updaterHelperInfo()
+	var planCommand, stageCommand []string
+	if helper.Available {
+		planCommand = []string{helper.Path, "plan", "--channel", channel}
+		stageCommand = []string{helper.Path, "stage", "--channel", channel, "--yes"}
+	}
+	result := map[string]any{
+		"installed_version":                        version.Version,
+		"latest_version":                           strings.TrimPrefix(latest.TagName, "v"),
+		"channel":                                  channel,
+		"latest_release_url":                       latest.HTMLURL,
+		"release_notes_tool":                       "release_notes",
+		"update_available":                         false,
+		"comparison":                               "unavailable",
+		"companion_updater":                        helper,
+		"updater_plan_command":                     planCommand,
+		"updater_stage_command":                    stageCommand,
+		"signature_verification":                   "The MCP check is metadata-only. The companion updater verifies the Sigstore manifest before staging.",
+		"updater_stage_requires_explicit_approval": true,
+		"updater_installation_supported":           false,
+	}
 	cmp, compareErr := releases.CompareVersions(version.Version, latest.TagName)
 	if compareErr != nil {
 		result["comparison"] = "installed version is not a valid SemVer value"

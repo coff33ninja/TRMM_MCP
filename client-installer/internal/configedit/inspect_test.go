@@ -26,6 +26,18 @@ func TestInspectMissingAndExistingRegistrations(t *testing.T) {
 	}
 }
 
+func TestInspectTreatsExtraRegistrationFieldsAsConflict(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	data := `{"mcpServers":{"trmm-mcp":{"command":"C:/tools/trmm-mcp.exe","args":["-standalone"],"env":{"TOKEN":"secret"}}}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := Inspect(path, "trmm-mcp", "C:/tools/trmm-mcp.exe", []string{"-standalone"})
+	if got.Status != "conflict" {
+		t.Fatalf("entry with an environment map must not be considered identical: %#v", got)
+	}
+}
+
 func TestInspectRejectsMalformedAndDuplicateJSON(t *testing.T) {
 	for _, input := range []string{
 		"{\"mcpServers\":",

@@ -70,17 +70,20 @@ is settled.
 10. **Report partial failure:** one client failing must not prevent successful
     work with other clients. Return per-client status and a safe recovery step.
 
-Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. CLI-managed clients remain detection/plan only; their conflict inspection and transactions are not implemented. JSON formatting is normalized on apply; exact bytes are restored on undo.
+Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. Claude Code and Codex CLI also have backed-up apply/undo adapters using their official native CLIs. The installer independently inspects Claude's user-scope JSON and Codex's `mcp_servers` TOML table before invoking the CLI; an existing different entry is a hard conflict. This independent check is required because the installed Codex CLI accepts a repeated name and can replace the prior entry. CLI transactions snapshot the exact pre-change config bytes, store a post-change hash and refuse undo after later edits. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured. OpenCode and VS Code remain detection/plan only. JSON formatting is normalized on file-adapter apply; exact original bytes are restored on undo.
 
 ## 4. CLI contract
 
 Initial command shape:
 
-- `trmm-mcp-setup detect [--json]`: list detected clients, versions,
-  configuration locations and support level. Read-only.
-- `trmm-mcp-setup plan [--client ID|all] [--scope user|project] [--config PATH]`:
-  print a deterministic plan. Read-only.
-- `trmm-mcp-setup apply --client ID --binary PATH --backup PATH --yes`: apply a reviewed file-adapter plan. `--yes` is mandatory and the transaction backup path must be explicit.
+- `trmm-mcp-setup detect [--json]`: list detected clients, executable paths,
+  configuration locations and support level. Read-only; version probing is
+  planned but is not currently performed.
+- `trmm-mcp-setup plan [--client ID|all] [--config PATH]`:
+  print a deterministic plan. Read-only. Supported Claude Code and Codex CLI
+  plans inspect only the selected user-scope registration and never emit its
+  command environment or secret values.
+- `trmm-mcp-setup apply --client ID --binary PATH --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit.
 - `trmm-mcp-setup status [--json]`: compare managed registrations with the
   actual client configuration and executable path.
 - `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
@@ -153,9 +156,10 @@ were checked against the installed Claude Code, Codex and OpenCode CLI help
 on the development machine and the current VS Code documentation. The preview
 is not an apply operation and does not inspect existing registrations.
 
-On Windows, some clients expose `.cmd` launch shims. A future apply runner must
-handle these with a dedicated, tested Windows command-line encoder. Never
-concatenate untrusted paths or arguments into a shell command string.
+On Windows, some clients expose `.cmd` launch shims. The current CLI apply
+runner requires a native executable and refuses `.cmd`/`.bat` shims rather than
+assembling shell command strings. A dedicated, tested Windows command-line
+encoder is required before adding shim-based adapters.
 
 ### Later adapters, detection-only until tested
 

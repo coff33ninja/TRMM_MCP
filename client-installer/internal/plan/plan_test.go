@@ -13,8 +13,8 @@ import (
 func TestBuildCLIPlans(t *testing.T) {
 	binary := testBinary(t)
 	detected := []clients.Client{
-		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed"},
-		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed"},
+		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(t.TempDir(), ".claude.json")}},
+		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(t.TempDir(), "config.toml")}},
 		{ID: "opencode", Name: "OpenCode", Detected: true, Executable: "opencode.cmd", SupportLevel: "cli-managed"},
 		{ID: "vscode-copilot", Name: "VS Code", Detected: true, Executable: "code.cmd", SupportLevel: "cli-managed"},
 	}
@@ -164,6 +164,39 @@ func TestCLIClientWithoutManagementCommandNeedsCLI(t *testing.T) {
 	}
 	if report.Plans[0].Action != "needs-cli" {
 		t.Fatalf("action = %q, want needs-cli", report.Plans[0].Action)
+	}
+}
+
+func TestBuildCLIPlanDetectsCodexConflict(t *testing.T) {
+	binary := testBinary(t)
+	config := filepath.Join(t.TempDir(), "config.toml")
+	original := `[mcp_servers.trmm-mcp]
+command = "C:/other.exe"
+args = ["--other"]
+`
+	if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Build(Request{
+		BinaryPath: binary,
+		Clients: []clients.Client{{
+			ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe",
+			SupportLevel: "cli-managed", ConfigPaths: []string{config},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := report.Plans[0]
+	if item.Action != "conflict" || item.ConflictCheck != "performed" || item.ConfigPath != config {
+		t.Fatalf("expected a read-only Codex conflict plan, got %#v", item)
+	}
+	after, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != original {
+		t.Fatal("plan changed Codex config")
 	}
 }
 

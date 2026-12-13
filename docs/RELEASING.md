@@ -145,8 +145,11 @@ releases and publishes direct executable assets plus native packages:
 | Linux AMD64/ARM64 | Standalone binary, `.deb`, `.rpm` | Stable and prerelease |
 | macOS AMD64/ARM64 | Standalone binary | Stable and prerelease |
 
-GoReleaser uses the `binary` format for direct executable assets and nFPM for
-Linux DEB/RPM packages. `nfpm.msi.yaml` and
+GoReleaser uses the `binary` format for direct executable assets. Each
+supported OS/architecture pair now publishes both `trmm-mcp` and the separate
+`trmm-mcp-update` helper. Linux DEB/RPM packages include both executables under
+`/usr/bin`, while Windows MSI remains focused on the core MCP server. nFPM
+builds the Linux packages. `nfpm.msi.yaml` and
 `scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
 v2.49.2. MSI packages install the executable and documentation under the
 current user's Programs directory. They do not create a service, alter firewall
@@ -160,9 +163,12 @@ x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
 successfully. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
-A manual stable-tag run is still required to validate stable-only MSI
-publication; the development workflow's signing and identity verification have
-passed end-to-end.
+The first automatic publication predates the updater helper and therefore
+contains only the six core binaries. Subsequent releases publish six additional
+updater binaries, and Linux DEB/RPM packages include the helper. A manual
+stable-tag run is still required to validate stable-only MSI publication; the
+development workflow's signing and identity verification have passed
+end-to-end.
 
 Flatpak remains deferred until a sandbox permission and host integration model
 is proven suitable for a headless systems MCP bridge. A signed/notarized macOS
@@ -216,8 +222,12 @@ access to this repository. The token is used only for GitHub API reads and is
 never included in tool results or logs. A public repository can use unauthenticated
 release metadata requests within GitHub's rate limits.
 
-Update installation remains a separate future phase and must use explicit
-approval, artifact verification and rollback. See
+The separate `trmm-mcp-update` helper now verifies the Sigstore manifest,
+selects the host's portable core binary, checks its SHA-256 and embedded build
+identity, and stages it after explicit `--yes` approval. It never installs or
+replaces the running server. Update apply, restart coordination and rollback
+remain separate future phases. See
+[`UPDATE_AGENT_SPEC.md`](UPDATE_AGENT_SPEC.md) and
 [`PROJECT_VISION.md`](PROJECT_VISION.md).
 
 ## Build identity

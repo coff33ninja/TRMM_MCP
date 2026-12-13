@@ -334,7 +334,8 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [x] Inventory the initial client set and their documented MCP registration formats.
 - [x] Implement read-only detection/planning and JSON conflict inspection for Claude Desktop, Cursor and Windsurf.
 - [x] Implement explicit, backed-up apply/undo transactions for those three JSON adapters, including hash-guarded rollback.
-- [ ] Add CLI-managed conflict inspection and registration for Claude Code, Codex CLI, OpenCode and VS Code Copilot.
+- [x] Add CLI-managed conflict inspection and backed-up registration for Claude Code and Codex CLI through their official CLIs; independently parse Claude JSON and Codex TOML before invoking the CLI.
+- [ ] Add OpenCode and VS Code conflict inspection and safe registration after their CLI overwrite/removal semantics are proven.
 - [ ] Add per-client version-aware tests and clear partial-failure reporting.
 - [ ] Keep manual registration available for unsupported clients.
 
@@ -344,8 +345,10 @@ Never use a real user's AI configuration as an unbacked test fixture.
   selection. Metadata caching remains a later optimization.
 - [x] Add update-check recommendations that never mutate the host.
 - [x] Define artifact verification and release-signing policy in `docs/UPDATE_AGENT_SPEC.md`.
-- [x] Configure Cosign keyless signing and exact GitHub OIDC identity verification in the release workflow; a real tagged run and in-binary verification remain open.
-- [ ] Implement a separate staged updater with rollback.
+- [x] Configure Cosign keyless signing and exact GitHub OIDC identity verification in both release workflows; the automatic development release passed end-to-end.
+- [x] Implement a separate `trmm-mcp-update` helper that verifies signed manifests, selects platform binaries and stages them after explicit approval.
+- [ ] Add signed-manifest status to the core MCP read-only release tools.
+- [ ] Implement OS-specific update apply/rollback and package-manager integration.
 - [ ] Add explicit approval/policy gates and security tests before enabling
   installation through an agent.
 

@@ -6,7 +6,7 @@ This project exists because the MCP servers and integrations available to the ma
 
 The current implementation's first integration is the Tactical RMM API. That is an initial adapter and use case, not the project's ownership, identity, or long-term limit. The project is intended to grow through clearly separated integrations while keeping its core independent.
 
-One binary, one config file, stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run the core server.
+The core MCP server is one standalone Go binary, one config file, and stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run it. Optional AI-client setup and signed-update staging are separate helper binaries.
 
 See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
 
@@ -34,6 +34,43 @@ return a clear error.
 
 Standalone mode is useful for AI clients that only need project/release
 intelligence. It is not yet a general-purpose local systems adapter.
+
+## Signed update checks and staging
+
+The optional `trmm-mcp-update` helper checks the GitHub release channel,
+verifies the signed release manifest against the exact GitHub Actions OIDC
+workflow identity, selects the matching portable core binary, and can stage it
+after explicit approval. It never replaces the running server or installs a
+package. Linux DEB/RPM packages install the helper beside the core server;
+Windows MSI remains core-only, so MSI users can download the matching helper
+executable separately from the same GitHub release. The core MCP
+`update_check` tool remains read-only and reports whether the companion helper
+is available beside the server. When found, it returns exact argument arrays
+for planning and staging so an agent can present the proposed action for
+explicit approval. The MCP tool itself never runs the staging command.
+
+Set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained, read-only Contents token for
+this private repository. Then:
+
+```powershell
+go build -trimpath -o bin/trmm-mcp-update.exe ./cmd/trmm-mcp-update
+
+# Read-only: latest stable signed update plan for this machine
+.\bin\trmm-mcp-update.exe check
+
+# Explicitly select the development channel
+.\bin\trmm-mcp-update.exe plan --channel prerelease
+
+# Download, verify and stage. This does not install or replace anything.
+.\bin\trmm-mcp-update.exe stage --channel prerelease --yes
+```
+
+The updater checks the signature, manifest/tag/channel, platform, artifact size,
+SHA-256 and the staged binary's embedded version/commit. It stores the binary,
+manifest, Sigstore bundle and a staging record in the user cache. Stable is the
+default channel; prereleases require an explicit channel choice. Applying an
+update and rolling back are deliberately separate future operations. See the
+[update agent specification](docs/UPDATE_AGENT_SPEC.md).
 
 ## Current integration: Tactical RMM
 
@@ -106,10 +143,11 @@ All clients use the same command; only the wrapper differs. Replace the paths.
 For project/release intelligence without the Tactical RMM adapter, use
 `-standalone` and omit the config file. Client-specific examples follow.
 
-The optional installer preview lives in `client-installer/`. Its `detect`
-command identifies supported AI clients, and `plan` prints proposed CLI
-arguments or manual configuration snippets. Both are read-only; duplicate
-conflict checks and registration/removal are not implemented yet. See the
+The optional installer lives in `client-installer/`. It detects seven
+clients and supports explicit, backed-up apply/undo for Claude Code, Codex CLI,
+Claude Desktop, Cursor and Windsurf. OpenCode and VS Code remain preview-only.
+Plans are read-only; registration requires `--yes`, and undo refuses to
+overwrite later configuration edits. See the
 [installer specification](docs/CLIENT_INSTALLER_SPEC.md).
 
 **Claude Desktop** (`%APPDATA%/Claude/claude_desktop_config.json`):

@@ -62,6 +62,9 @@ jobs:
       - name: Build native validation binary
         run: go build -trimpath -o /tmp/trmm-mcp ./cmd/trmm-mcp
 
+      - name: Build signed updater helper
+        run: go build -trimpath -o /tmp/trmm-mcp-update ./cmd/trmm-mcp-update
+
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
@@ -97,6 +100,9 @@ jobs:
 
       - name: Build server
         run: go build -trimpath ./cmd/trmm-mcp
+
+      - name: Build signed updater helper
+        run: go build -trimpath ./cmd/trmm-mcp-update
 
       - name: Run AI-client installer tests
         working-directory: client-installer

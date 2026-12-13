@@ -1,7 +1,9 @@
 # Update Agent and Artifact Verification Specification
 
-Status: design baseline. The current product exposes read-only update checks.
-It does not download, install, replace or roll back binaries.
+Status: signed-manifest verification, platform planning and verified staging
+are implemented in the separate `trmm-mcp-update` CLI. The core MCP server
+remains read-only. Staging does not install, replace or roll back binaries;
+those operations remain future work.
 
 ## 1. Goals
 
@@ -70,35 +72,45 @@ The existing `update_check` operation remains read-only. It may report:
 - whether an update is available;
 - release date, notes and changelog summary;
 - matching OS, architecture and package format;
-- whether the manifest signature and artifact metadata are valid.
+- whether manifest fields and artifact metadata are internally consistent.
+
+The core MCP tool does not yet verify the Sigstore bundle. Signature verification
+is performed by the separate `trmm-mcp-update` helper.
 
 It must not download or write files.
 
 ### Explicit update plan
 
-A future `update_plan` operation should produce a deterministic JSON plan
-containing the source release, current and target versions, channel, selected
-artifact, expected size/hash, required disk space, destination, backup
-strategy, restart impact and rollback path.
+The `trmm-mcp-update plan` command produces a deterministic JSON plan
+containing the signed source release, target version, channel, tag, commit,
+publication time, release URL, host OS/architecture, selected artifact name
+and format, download URL, expected size/hash, and verified signer identity.
+It does not yet compare against an installed version or calculate apply,
+backup, restart or rollback steps.
 
 The plan is informational. It does not acquire elevated privileges or mutate
 the host.
 
 ### Download and stage
 
-A future `update_stage` operation may run only after explicit user approval.
-It must:
+The separate `trmm-mcp-update stage` command implements verified staging
+and requires explicit `--yes` approval. It:
+1. fetches the manifest and signature bundle over HTTPS from the pinned upstream
+   repository;
+2. verifies the Sigstore identity and signature before trusting manifest fields;
+3. rejects an unexpected repository, tag, channel, OS, architecture or format;
+4. downloads to a unique private staging directory with restrictive permissions;
+5. enforces a maximum artifact size and rejects archive extraction;
+6. verifies exact byte count and SHA-256;
+7. executes the staged binary's `-version` command and verifies embedded
+   version and full commit against the signed manifest;
+8. stores the manifest, Sigstore bundle and a staging transaction record;
+9. reports the staged artifact as `staged-not-installed`.
 
-1. fetch the manifest and signature bundle over HTTPS from the configured
-   upstream repository;
-2. verify the Sigstore identity and signature before trusting manifest fields;
-3. reject an unexpected repository, tag, channel, OS, architecture or format;
-4. download to a private staging directory with restrictive permissions;
-5. enforce maximum artifact size and reject path traversal or archive
-   extraction unless a future package format specifically requires it;
-6. verify exact byte count and SHA-256;
-7. verify the staged binary's embedded version, commit and build metadata;
-8. report the staged artifact and wait for a separate apply approval.
+The helper currently stages portable core binaries only. It does not apply the
+update, restart the MCP server, modify package-manager state, or replace the
+running executable. A separate apply approval and rollback implementation
+remain future work.
 
 The current direct-binary format is preferred because it avoids archive
 extraction and reduces the update attack surface.
@@ -144,20 +156,24 @@ installations; do not bypass their package databases.
 
 ## 5. Agent-facing MCP boundary
 
-Keep the tools separated by capability:
+Keep the MCP server and updater helper separated by capability:
 
-| Tool | Reads | Writes | Approval |
+| Interface | Reads | Writes | Approval |
 |---|---|---|---|
-| `update_check` | release metadata | none | none |
-| `update_plan` | manifest, local version | none | none |
-| `update_stage` | verified artifact | staging files only | explicit |
-| `update_apply` | staged artifact and current binary | executable/package state | explicit |
-| `update_rollback` | transaction record and backup | executable/package state | explicit |
+| MCP `update_check` | release metadata | none | none |
+| updater CLI `check` / `plan` | signed manifest and platform metadata | none | none |
+| updater CLI `stage` | verified artifact | staging files only | explicit `--yes` |
+| future `update_apply` | staged artifact and current binary | executable/package state | explicit |
+| future `update_rollback` | transaction record and backup | executable/package state | explicit |
 
-The default server tool set must expose read-only checks. Mutating update tools
-must be opt-in, permission-gated and unavailable when write operations are
-disabled. Agents should receive structured status and remediation instructions,
-not raw credentials or unrestricted shell access.
+The default MCP server tool set remains read-only. Its `update_check` result
+reports whether the companion helper is present and, when available, returns
+the exact argument arrays for `plan` and `stage`. The staging helper is a
+separate executable and is not currently exposed as a mutating MCP tool.
+Agents should present the stage command for explicit user approval and must
+not infer approval from the read-only check. The helper receives its
+read-only GitHub token through the configured environment variable; tokens
+are never returned in MCP output.
 
 A human-readable confirmation must identify the exact version, channel,
 artifact, hash, expected restart and rollback behavior. Non-interactive
@@ -201,14 +217,14 @@ Never retry a partially applied replacement without first reconciling state.
 
 ## 8. Implementation phases
 
-1. Sign release manifests with Sigstore from GitHub Actions.
-2. Verify signature bundles in CI and in a small Go verification package.
-3. Add signed-manifest status to read-only release intelligence.
-4. Implement update planning and artifact selection.
-5. Implement verified staging, with no installation.
-6. Implement OS-specific apply/rollback behind explicit permission gates.
-7. Add Windows Authenticode signing when a certificate is available.
-8. Add package-manager-specific updates without bypassing package managers.
+1. [x] Sign release manifests with Sigstore from GitHub Actions.
+2. [x] Verify signature bundles in CI and in a Go verification package.
+3. [ ] Add signed-manifest status to the core MCP read-only release tools.
+4. [x] Add update planning and artifact selection in the separate updater CLI.
+5. [x] Implement verified portable-binary staging, with no installation.
+6. [ ] Implement OS-specific apply/rollback behind explicit permission gates.
+7. [ ] Add Windows Authenticode signing when a certificate is available.
+8. [ ] Add package-manager-specific updates without bypassing package managers.
 
 ## 9. Official references
 

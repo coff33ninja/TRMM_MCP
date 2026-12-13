@@ -17,9 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added CI smoke tests that build both Windows architectures and generate both MSI packages.
 - Documented the independent project vision, architecture boundaries, native packaging direction, optional AI-client installer, and controlled update model.
 - Added the detailed AI-client installer specification and corrected Claude Desktop, Codex CLI and OpenCode registration examples against current client documentation.
-- Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and registration-plan previews. Claude Desktop, Cursor and Windsurf JSON adapters now support explicit, backed-up apply/undo transactions with duplicate-key and conflict protection, atomic replacement, and post-apply hash checks that prevent undo from overwriting subsequent user edits. CLI-managed clients remain preview-only.
+- Created a separate Go installer module with read-only detection for seven AI clients, versioned detection and plan schemas, and registration-plan previews. Claude Desktop, Cursor and Windsurf JSON adapters support explicit, backed-up apply/undo transactions. Claude Code and Codex CLI now use their official CLIs after independent JSON/TOML conflict inspection; duplicate registrations are rejected before the CLI can overwrite them. All supported adapters retain exact pre-change snapshots and hash-guarded undo. OpenCode and VS Code remain preview-only.
+- Added a separate `trmm-mcp-update` CLI that verifies signed release manifests against pinned GitHub Actions OIDC identities, selects the matching portable core binary, validates SHA-256 and embedded version/commit, and stages the binary plus provenance after explicit `--yes` approval. It never installs or replaces the running server; apply/rollback remain future work.
 - Added the update-agent specification covering Sigstore release identity, artifact verification, explicit update approval, staging and rollback.
-- Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests.
+- Configured keyless Cosign signing and exact GitHub OIDC identity verification for release manifests. Added Sigstore Go verification and updater tests for release planning, signature rejection, artifact tampering, embedded build identity and staging.
+- Added the separate updater executable to future direct release assets and Linux DEB/RPM packages alongside the core MCP binary.
 - Added automatic, uniquely versioned development prereleases after successful main-branch CI, including signed release manifests; stable releases remain manually approved and alone can be marked latest.
 
 ## [0.1.0-rc.2] - 2026-12-13

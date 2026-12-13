@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/cliadapter"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/plan"
@@ -174,7 +176,7 @@ func makePlan(args []string) {
 
 func applyRegistration(args []string) {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
-	clientID := fs.String("client", "", "file-managed client ID: claude-desktop, cursor or windsurf")
+	clientID := fs.String("client", "", "client ID: claude-code, codex-cli, claude-desktop, cursor or windsurf")
 	binary := fs.String("binary", "", "absolute path to trmm-mcp executable")
 	backup := fs.String("backup", "", "absolute path for the transaction backup")
 	name := fs.String("name", "trmm-mcp", "MCP server name")
@@ -188,8 +190,8 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "apply requires --yes and does not accept positional arguments")
 		os.Exit(2)
 	}
-	if *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" {
-		fmt.Fprintln(os.Stderr, "apply currently supports only claude-desktop, cursor and windsurf JSON adapters")
+	if !cliadapter.Supported(*clientID) && *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" {
+		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Claude Desktop, Cursor and Windsurf")
 		os.Exit(2)
 	}
 	detected := clients.NewDetector().DetectAll()
@@ -215,7 +217,17 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "mode must be standalone or integrated")
 		os.Exit(2)
 	}
-	result, err := configedit.Apply(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+	var result any
+	var err error
+	if cliadapter.Supported(*clientID) {
+		if selected.Executable == "" || len(selected.ConfigPaths) == 0 {
+			fmt.Fprintln(os.Stderr, "selected client CLI or configuration path was not detected")
+			os.Exit(2)
+		}
+		result, err = cliadapter.Apply(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+	} else {
+		result, err = configedit.Apply(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -238,7 +250,24 @@ func undoRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "undo requires --backup and does not accept positional arguments")
 		os.Exit(2)
 	}
-	result, err := configedit.Undo(*backup)
+	backupData, err := os.ReadFile(*backup)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var cliMarker struct {
+		ClientID string `json:"client_id"`
+	}
+	if err := json.Unmarshal(backupData, &cliMarker); err != nil {
+		fmt.Fprintf(os.Stderr, "invalid transaction backup: %v\n", err)
+		os.Exit(1)
+	}
+	var result any
+	if cliMarker.ClientID != "" {
+		result, err = cliadapter.Undo(*backup)
+	} else {
+		result, err = configedit.Undo(*backup)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -257,13 +286,13 @@ func usage() {
 Usage:
   trmm-mcp-setup detect [--json]
   trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--config PATH] [--json]
-  trmm-mcp-setup apply --client <claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--name NAME]
+  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--name NAME]
   trmm-mcp-setup undo --backup PATH
   trmm-mcp-setup version
   trmm-mcp-setup help
 
 detect and plan are read-only. apply requires explicit --yes and a separate backup path.
 undo restores only when the configuration has not changed since apply.
-Apply/undo currently support Claude Desktop, Cursor and Windsurf JSON configs.
+Apply/undo support Claude Code and Codex CLI through their official CLIs, plus Claude Desktop, Cursor and Windsurf JSON configs. CLI transactions use exact config snapshots and refuse rollback after subsequent edits.
 `) + "\n")
 }

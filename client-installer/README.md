@@ -1,48 +1,62 @@
 # trmm-mcp-setup
 
-A separate Go module for optional AI-client discovery and safe, reversible MCP registration of the independent trmm-mcp executable.
+A separate Go module for optional AI-client discovery and safe, reversible MCP registration of the independent `trmm-mcp` executable.
 
 ## Implemented status
 
-The current implementation provides read-only detection/planning plus explicitly confirmed, reversible registration for three JSON-based clients:
+The installer currently supports read-only detection/planning and explicit, backed-up apply/undo for five clients:
+
+- **Claude Code**: official `claude mcp add --scope user` CLI; preflight reads only the user-scope MCP entry from `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`).
+- **Codex CLI**: official `codex mcp add` CLI; preflight parses the `mcp_servers` table in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`).
+- **Claude Desktop, Cursor and Windsurf**: JSON file adapters.
+
+OpenCode and VS Code are detected and shown in read-only plans, but apply/undo are not enabled for them yet.
+
+## Build and inspect
 
 ~~~powershell
 go test ./...
-go run ./cmd/trmm-mcp-setup detect
-go run ./cmd/trmm-mcp-setup detect --json
-go run ./cmd/trmm-mcp-setup plan --binary "C:\tools\trmm-mcp.exe"
-go run ./cmd/trmm-mcp-setup plan --binary "C:\tools\trmm-mcp.exe" --json
+go build -trimpath -o trmm-mcp-setup.exe ./cmd/trmm-mcp-setup
+
+trmm-mcp-setup.exe detect
+trmm-mcp-setup.exe detect --json
+trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe"
+trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --json
 ~~~
 
-It does not launch detected AI applications. Detection checks documented executable and configuration locations. For Claude Desktop, Cursor and Windsurf, planning reads the existing JSON configuration without changing it, rejects duplicate JSON keys, and reports whether the proposed server name is absent, already identical, or conflicting. Their `apply` command requires `--yes` and an explicit transaction-backup path. It preserves unrelated JSON entries and file permissions, writes through a temporary sibling, and records the original bytes. `undo` restores the exact original bytes only if the current file still matches the hash produced by apply; it refuses to overwrite later user edits. CLI-managed clients are still detection/plan only.
+Detection never launches AI applications. It checks documented executable/configuration locations and honours `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. It does not yet probe client versions automatically.
+
+## Apply and undo
+
+Review a read-only plan first. Apply requires explicit `--yes`, an absolute binary path and a unique transaction-backup path:
+
+~~~powershell
+trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli
+trmm-mcp-setup.exe apply --client codex-cli --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json" --yes
+trmm-mcp-setup.exe undo --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json"
+~~~
+
+For Claude Code, replace `codex-cli` with `claude-code` and use a Claude-specific backup filename. The installer invokes native CLI executables directly; on Windows it refuses `.cmd` and `.bat` shims rather than building shell command strings.
+
+Before invoking a CLI, the installer checks the target registration:
+- An identical entry is reported as `already-managed` and is not rewritten.
+- A different entry with the same name is a hard conflict; the CLI is not invoked.
+- Malformed or unreadable configuration is a hard stop.
+
+This preflight is important: Codex CLI currently accepts a repeated server name and can replace the prior entry, so the installer does not rely on the CLI to protect existing registrations.
+
+The transaction stores the exact pre-change configuration bytes and original file mode in a user-private backup (0600 on POSIX; on Windows it inherits the parent directory ACL, so use a private location such as `%LOCALAPPDATA%`). Undo restores the exact original bytes only if the current configuration still matches the post-apply SHA-256. It refuses to overwrite later user edits. If the CLI reports success without changing the expected config file, the operation is treated as a failure and the recovery backup is retained.
+
+CLI adapters modify their configuration through the client's own supported CLI; JSON file adapters use a same-directory temporary file and atomic replacement. No API keys, tokens or passwords are copied into MCP registrations. The Tactical API key remains in the protected core config file.
 
 ## Current detection targets
 
 - Claude Code CLI
 - Codex CLI
-- OpenCode
-- VS Code with GitHub Copilot
+- OpenCode (detection/plan only)
+- VS Code with GitHub Copilot (detection/plan only)
 - Claude Desktop
 - Cursor
 - Windsurf
 
-Detection does not guarantee compatibility with every version. The installer
-does not probe client versions by executing them in this phase. Unsupported
-clients and configuration formats remain detection-only until a versioned
-adapter and disposable-profile integration tests exist.
-
-## Safety boundary
-
-Apply/undo are currently limited to Claude Desktop, Cursor and Windsurf JSON configurations. Review the plan first, then explicitly confirm the write. Example commands:
-
-~~~powershell
-trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client cursor
-trmm-mcp-setup.exe apply --client cursor --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\cursor-transaction.json" --yes
-trmm-mcp-setup.exe undo --backup "$env:LOCALAPPDATA\trmm-mcp\cursor-transaction.json"
-~~~
-
-The transaction backup contains the original configuration bytes. POSIX permissions are restricted to the current user; on Windows, the backup inherits the ACL of its parent directory, so use a user-private location such as `%LOCALAPPDATA%`. Keep it until the registration has been verified. Do not manually edit the backup.
-
-The Tactical API key must never be copied into an AI client's configuration.
-The installer defaults to the core server's standalone mode; integrated
-mode uses a protected core config file selected by the user.
+Support is adapter- and version-specific. OpenCode and VS Code remain preview-only until their conflict detection, safe apply/undo behaviour and disposable-profile integration tests are complete. Unknown clients and formats remain detection-only.

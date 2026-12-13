@@ -20,24 +20,28 @@ type Client struct {
 }
 
 type Detector struct {
-	GOOS          string
-	HomeDir       string
-	AppData       string
-	LocalAppData  string
-	XDGConfigHome string
-	LookPath      func(string) (string, error)
-	Exists        func(string) bool
+	GOOS            string
+	HomeDir         string
+	AppData         string
+	LocalAppData    string
+	XDGConfigHome   string
+	CodexHome       string
+	ClaudeConfigDir string
+	LookPath        func(string) (string, error)
+	Exists          func(string) bool
 }
 
 func NewDetector() Detector {
 	home, _ := os.UserHomeDir()
 	return Detector{
-		GOOS:          runtime.GOOS,
-		HomeDir:       home,
-		AppData:       os.Getenv("APPDATA"),
-		LocalAppData:  os.Getenv("LOCALAPPDATA"),
-		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
-		LookPath:      exec.LookPath,
+		GOOS:            runtime.GOOS,
+		HomeDir:         home,
+		AppData:         os.Getenv("APPDATA"),
+		LocalAppData:    os.Getenv("LOCALAPPDATA"),
+		XDGConfigHome:   os.Getenv("XDG_CONFIG_HOME"),
+		CodexHome:       os.Getenv("CODEX_HOME"),
+		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
+		LookPath:        exec.LookPath,
 		Exists: func(path string) bool {
 			info, err := os.Stat(path)
 			return err == nil && !info.IsDir()
@@ -51,7 +55,17 @@ func (d Detector) DetectAll() []Client {
 	if configHome == "" {
 		configHome = filepath.Join(home, ".config")
 	}
+	codexHome := d.CodexHome
+	if codexHome == "" {
+		codexHome = filepath.Join(home, ".codex")
+	}
 	claudeConfigHome := d.XDGConfigHome
+	claudeMCPConfig := d.ClaudeConfigDir
+	if claudeMCPConfig != "" {
+		claudeMCPConfig = filepath.Join(claudeMCPConfig, ".claude.json")
+	} else {
+		claudeMCPConfig = filepath.Join(home, ".claude.json")
+	}
 	switch d.GOOS {
 	case "windows":
 		claudeConfigHome = d.AppData
@@ -71,14 +85,14 @@ func (d Detector) DetectAll() []Client {
 			ID:           "claude-code",
 			Name:         "Claude Code",
 			SupportLevel: "cli-managed",
-			ConfigPaths:  []string{filepath.Join(home, ".claude.json")},
+			ConfigPaths:  []string{claudeMCPConfig},
 			Notes:        []string{"Detection checks the CLI path only; it does not run Claude Code or probe its version."},
 		},
 		{
 			ID:           "codex-cli",
 			Name:         "Codex CLI",
 			SupportLevel: "cli-managed",
-			ConfigPaths:  []string{filepath.Join(home, ".codex", "config.toml")},
+			ConfigPaths:  []string{filepath.Join(codexHome, "config.toml")},
 			Notes:        []string{"Detection checks the CLI path and known config file; it does not run Codex or probe its version."},
 		},
 		{

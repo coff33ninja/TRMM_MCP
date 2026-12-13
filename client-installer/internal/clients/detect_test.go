@@ -85,6 +85,40 @@ func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
 	}
 }
 
+func TestClaudeConfigDirOverridesDefaultMCPConfigPath(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(t.TempDir(), "claude-profile")
+	d := Detector{
+		GOOS:            "windows",
+		HomeDir:         home,
+		ClaudeConfigDir: configDir,
+		LookPath:        func(string) (string, error) { return "", os.ErrNotExist },
+		Exists:          func(string) bool { return false },
+	}
+	client := findClient(t, d.DetectAll(), "claude-code")
+	want := filepath.Join(configDir, ".claude.json")
+	if client.ConfigPaths[0] != want {
+		t.Fatalf("Claude Code config path = %q, want %q", client.ConfigPaths[0], want)
+	}
+}
+
+func TestCodexHomeEnvironmentOverridesDefaultConfigDirectory(t *testing.T) {
+	home := t.TempDir()
+	codexHome := filepath.Join(t.TempDir(), "custom-codex-home")
+	d := Detector{
+		GOOS:      "windows",
+		HomeDir:   home,
+		CodexHome: codexHome,
+		LookPath:  func(string) (string, error) { return "", os.ErrNotExist },
+		Exists:    func(string) bool { return false },
+	}
+	client := findClient(t, d.DetectAll(), "codex-cli")
+	want := filepath.Join(codexHome, "config.toml")
+	if client.ConfigPaths[0] != want {
+		t.Fatalf("Codex config path = %q, want %q", client.ConfigPaths[0], want)
+	}
+}
+
 func TestOpenCodeUsesUserDotConfigOnWindows(t *testing.T) {
 	home := t.TempDir()
 	appData := filepath.Join(home, "AppData", "Roaming")

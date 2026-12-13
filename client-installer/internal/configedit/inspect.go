@@ -62,6 +62,19 @@ func Inspect(path, name, command string, args []string) Inspection {
 		result.Reason = "server name is not present in mcpServers"
 		return result
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil || len(fields) != 2 {
+		result.Status, result.Reason = "conflict", "existing entry has unsupported fields or is not a stdio registration"
+		return result
+	}
+	if _, ok := fields["command"]; !ok {
+		result.Status, result.Reason = "conflict", "existing entry has no command field"
+		return result
+	}
+	if _, ok := fields["args"]; !ok {
+		result.Status, result.Reason = "conflict", "existing entry has no args field"
+		return result
+	}
 	var current Registration
 	if err := json.Unmarshal(raw, &current); err != nil {
 		result.Status, result.Reason = "conflict", "existing entry is not a supported stdio registration"
