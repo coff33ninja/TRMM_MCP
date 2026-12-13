@@ -183,3 +183,32 @@ func TestVerifyUnchangedRejectsConcurrentEditsAndNewFiles(t *testing.T) {
 		t.Fatal("newly appeared config should be detected")
 	}
 }
+
+func TestApplyWithEnvWritesExplicitPermissionAndUndoRestores(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "mcp.json")
+	backup := filepath.Join(dir, "permission-transaction.json")
+	binary := testExecutable(t)
+	env := map[string]string{"TRMM_ALLOW_WRITE": "false"}
+	result, err := ApplyWithEnv(config, backup, "trmm-mcp", binary, []string{"-config", "C:/secure/trmm-mcp.toml"}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "applied" {
+		t.Fatalf("status=%q", result.Status)
+	}
+	inspection := InspectWithEnv(config, "trmm-mcp", binary, []string{"-config", "C:/secure/trmm-mcp.toml"}, env)
+	if inspection.Status != "already-managed" {
+		t.Fatalf("permission registration not recognized: %#v", inspection)
+	}
+	other := InspectWithEnv(config, "trmm-mcp", binary, []string{"-config", "C:/secure/trmm-mcp.toml"}, map[string]string{"TRMM_ALLOW_WRITE": "true"})
+	if other.Status != "conflict" {
+		t.Fatalf("permission mismatch must not be treated as identical: %#v", other)
+	}
+	if _, err := Undo(backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(config); !os.IsNotExist(err) {
+		t.Fatalf("undo should remove newly created config, stat err=%v", err)
+	}
+}

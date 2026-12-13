@@ -10,7 +10,7 @@ import (
 )
 
 // Revision is incremented whenever embedded handbook content changes materially.
-const Revision = "4"
+const Revision = "8"
 
 //go:embed *.md
 var files embed.FS

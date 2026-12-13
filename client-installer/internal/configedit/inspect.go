@@ -9,8 +9,9 @@ import (
 )
 
 type Registration struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env,omitempty"`
 }
 
 type Inspection struct {
@@ -24,6 +25,10 @@ type Inspection struct {
 }
 
 func Inspect(path, name, command string, args []string) Inspection {
+	return InspectWithEnv(path, name, command, args, nil)
+}
+
+func InspectWithEnv(path, name, command string, args []string, env map[string]string) Inspection {
 	result := Inspection{Path: path, ConflictCheck: "performed", Status: "not-present"}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -75,26 +80,17 @@ func Inspect(path, name, command string, args []string) Inspection {
 		result.Status, result.Reason = "conflict", "existing entry has no args field"
 		return result
 	}
-	if len(fields) != 2 {
-		// Claude Code's CLI stores an explicit stdio type and an empty env map.
-		// Accept only that exact shape; never treat extra environment variables
-		// or unknown fields as an identical registration.
-		if len(fields) != 4 {
+	for key := range fields {
+		if key != "command" && key != "args" && key != "type" && key != "env" {
 			result.Status, result.Reason = "conflict", "existing entry has unsupported fields"
 			return result
 		}
+	}
+	if rawType, ok := fields["type"]; ok {
 		var transport string
-		var env map[string]json.RawMessage
-		if json.Unmarshal(fields["type"], &transport) != nil || transport != "stdio" ||
-			json.Unmarshal(fields["env"], &env) != nil || env == nil || len(env) != 0 {
-			result.Status, result.Reason = "conflict", "existing entry has a non-stdio transport or environment values"
+		if json.Unmarshal(rawType, &transport) != nil || transport != "stdio" {
+			result.Status, result.Reason = "conflict", "existing entry has a non-stdio transport"
 			return result
-		}
-		for key := range fields {
-			if key != "command" && key != "args" && key != "type" && key != "env" {
-				result.Status, result.Reason = "conflict", "existing entry has unsupported fields"
-				return result
-			}
 		}
 	}
 	var current Registration
@@ -103,12 +99,24 @@ func Inspect(path, name, command string, args []string) Inspection {
 		return result
 	}
 	result.Registration = &current
-	if current.Command == command && equalStrings(current.Args, args) {
+	if current.Command == command && equalStrings(current.Args, args) && equalEnv(current.Env, env) {
 		result.Status, result.Reason = "already-managed", "an identical registration already exists"
 		return result
 	}
-	result.Status, result.Reason = "conflict", "the server name exists with a different command or arguments; it will not be overwritten"
+	result.Status, result.Reason = "conflict", "the server name exists with a different command, arguments or environment; it will not be overwritten"
 	return result
+}
+
+func equalEnv(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		if b[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func equalStrings(a, b []string) bool {

@@ -111,3 +111,10 @@ and [manifest documentation](https://docs.flatpak.org/en/latest/manifests.html).
 ## CI validation coverage
 
 CI builds both `x86_64` and `aarch64` bundles. The complete install, upgrade/reinstall, app-private configuration persistence, permission and uninstall lifecycle currently runs on an `x86_64` runner. The ARM64 bundle is built and checked as an artifact, but is not executed on native ARM64 hardware in CI yet.
+
+
+### Absolute launcher path
+
+The MCP client must launch Flatpak through the host's `flatpak` executable. If the client does not search `PATH`, set `command` to the absolute path of the host launcher. On many Linux distributions this is `/usr/bin/flatpak`, but verify the actual location with `command -v flatpak` and use the returned absolute path. The arguments remain `run`, `--command=trmm-mcp`, and the application ID shown above.
+
+Do not configure a host path such as `/app/bin/trmm-mcp`: that path exists inside the Flatpak sandbox, not as a directly launchable host executable. Do not pass the host `~/.config/trmm-mcp/config.toml`; Flatpak uses its app-private configuration path.

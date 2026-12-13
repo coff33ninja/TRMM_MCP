@@ -26,13 +26,22 @@ trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --js
 
 Detection never launches AI applications. It checks documented executable/configuration locations and honours `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. It does not yet probe client versions automatically.
 
+## Permission choice for integrated mode
+
+Standalone mode does not connect to Tactical RMM and has no Tactical write permission. Integrated mode always registers an explicit `TRMM_ALLOW_WRITE` override so the user's choice takes precedence over `tactical.allow_write` in the protected server TOML:
+
+- `read-only` sets `TRMM_ALLOW_WRITE=false` and is the safe default.
+- `write-enabled` sets `TRMM_ALLOW_WRITE=true` and exposes state-changing tools. It does not authorize individual actions; consequential operations still require approval.
+
+A plan preview defaults to read-only and accepts `--permission read-only|write-enabled`. During interactive apply, the installer asks the user if `--permission` is omitted. Non-interactive apply must pass `--permission` explicitly. Skipping or declining the prompt never enables writes. The environment value is included in the backed-up client registration and can be verified after the AI client reconnects.
+
 ## Apply and undo
 
 Review a read-only plan first. Apply requires explicit `--yes`, an absolute binary path and a unique transaction-backup path:
 
 ~~~powershell
-trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli
-trmm-mcp-setup.exe apply --client codex-cli --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json" --yes
+trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --mode integrated --config "$env:APPDATA\trmm-mcp\config.toml" --permission read-only
+trmm-mcp-setup.exe apply --client codex-cli --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json" --mode integrated --config "$env:APPDATA\trmm-mcp\config.toml" --permission read-only --yes
 trmm-mcp-setup.exe undo --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json"
 ~~~
 
@@ -40,7 +49,7 @@ For Claude Code, replace `codex-cli` with `claude-code` and use a Claude-specifi
 
 Before invoking a CLI, the installer checks the target registration:
 - An identical entry is reported as `already-managed` and is not rewritten.
-- A different entry with the same name is a hard conflict; the CLI is not invoked.
+- A different entry with the same name is a hard conflict; the CLI is not invoked. This includes a different `TRMM_ALLOW_WRITE` choice. The installer does not silently replace an existing registration to change permissions.
 - Malformed or unreadable configuration is a hard stop.
 
 This preflight is important: Codex CLI currently accepts a repeated server name and can replace the prior entry, so the installer does not rely on the CLI to protect existing registrations.

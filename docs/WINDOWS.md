@@ -84,3 +84,25 @@ Uninstall removes the package-managed executables and documentation. User config
 ## CI validation coverage
 
 CI smoke-builds both AMD64 and ARM64 MSI packages. The full install, major-upgrade, repair and uninstall lifecycle currently runs on an AMD64 Windows runner. The ARM64 MSI is package-built and checked for a valid output, but is not yet installed on native ARM64 Windows hardware in CI.
+
+
+## Register the installed executable with an AI client
+
+Use the installed executable's absolute path in the client's local stdio MCP configuration. Do not use only `trmm-mcp.exe`: the MSI intentionally does not modify `PATH`, and desktop clients may not inherit the terminal environment.
+
+For the default per-user install, the executable is:
+
+```text
+C:/Users/<user>/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe
+```
+
+For example, if the Windows profile directory is `coff3`:
+
+```json
+{
+  "command": "C:/Users/coff3/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe",
+  "args": ["-config", "C:/Users/coff3/AppData/Roaming/trmm-mcp/config.toml"]
+}
+```
+
+Replace the profile name and config path with the actual paths on that computer. For standalone mode use `"args": ["-standalone"]`. Keep `-config` and its path as separate arguments. Do not put the Tactical API key in the client registration.

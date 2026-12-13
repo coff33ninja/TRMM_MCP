@@ -77,8 +77,8 @@ Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspecti
 Implemented commands:
 
 - `trmm-mcp-setup detect [--json]`: list detected clients, executable paths, configuration locations and support level. Read-only; version probing is not currently performed.
-- `trmm-mcp-setup plan [--client ID|all] [--mode standalone|integrated] [--config PATH] [--json]`: print a deterministic read-only plan. Supported Claude Code and Codex CLI plans inspect only the selected user-scope registration and never emit command environment or secret values.
-- `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit.
+- `trmm-mcp-setup plan [--client ID|all] [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--json]`: print a deterministic read-only plan. Integrated plans default to read-only and include the explicit `TRMM_ALLOW_WRITE` value for each supported adapter. No API credentials or other secrets are emitted.
+- `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --permission read-only|write-enabled --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit. Interactive integrated apply asks for the permission choice when omitted; non-interactive apply requires it explicitly and defaults to no elevation.
 - `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
 - `trmm-mcp-setup version`: print the setup utility version.
 
@@ -102,6 +102,22 @@ The Tactical-integrated registration is a separate user choice. It uses
 `-config <absolute-path>`; the API key stays in the protected config file.
 The installer must not create or populate that file automatically unless a
 separate, explicit configuration workflow is designed and approved.
+
+Tactical write permission is a separate, explicit user choice during setup. This permission choice is now implemented in the CLI installer: integrated registrations set `TRMM_ALLOW_WRITE=false` for read-only or `true` for write-enabled access. The environment override takes precedence over the protected server TOML, so a read-only choice remains effective even when `tactical.allow_write = true` in that file. Standalone registrations do not receive this Tactical-specific variable. Existing same-name registrations with a different command, arguments or permission environment remain hard conflicts and are never silently replaced; change them through a separately backed-up removal/undo and a new apply.
+After explaining read-only versus state-changing capabilities, ask whether the
+user wants read-only access (default) or write-enabled access. Never infer
+consent from choosing Tactical-integrated mode, from an existing server config,
+or from the AI client's ability to register an MCP server. A read-only choice must explicitly set `TRMM_ALLOW_WRITE=false` in that
+client registration so it overrides any `allow_write = true` value in the
+server TOML; a write-enabled choice may set `TRMM_ALLOW_WRITE=true`. Never
+rely on omission to enforce read-only when the server TOML may already enable
+writes. The server's `tactical.allow_write` setting remains the
+configuration authority/fallback, and the API key remains only in the
+protected server config. Show the exact registration change and obtain the
+installer's normal explicit apply confirmation before writing it. After apply,
+require a client reconnect and live tool discovery; never report write access
+as active until `trmm_server_info` confirms it. Declining or skipping the
+question leaves the connection read-only.
 
 The server name defaults to `trmm-mcp`. If that name already belongs to a
 different command, do not overwrite it. Offer a conflict report and require

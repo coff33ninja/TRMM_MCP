@@ -98,3 +98,45 @@ Never use or suggest a blind arbitrary POST/PATCH/PUT/DELETE escape hatch. Any f
 ## Privacy
 
 This file is generic product documentation. Do not add live instance URLs, API keys, agent IDs, hostnames, IP addresses, client/site names, script contents from customer environments, or any other tenant-specific data.
+
+## MCP client invocation rules
+
+This adapter is consumed through MCP. It is not necessary or correct for an AI client to invoke `trmm-mcp` as a shell command to call Tactical operations.
+
+- Discover the current tools from the active MCP server connection before acting.
+- Read the selected tool's live input schema immediately before invocation. Use exact property names, types and required fields. For example, the agent selector property for `trmm_get_agent` is `agent`; do not substitute a guessed `agent_id` property.
+- Use the exact tool name advertised by the server. Tool names in this handbook are explanatory references and may lag a future build.
+- On an argument validation error, inspect the schema and correct the request. Do not brute-force parameter names or send repeated speculative calls.
+- If the desired tool is not advertised, check `trmm_server_info` and the current server configuration. Do not invent a tool or bypass MCP with an undocumented API request.
+- Keep MCP tool invocation separate from local shell execution. A shell command that is not found does not mean the MCP service is unavailable.
+
+For local Windows diagnostics only, the default per-user MSI executable location is `%LOCALAPPDATA%\Programs\trmm-mcp\trmm-mcp.exe`. Verify the path on the target machine and do not assume it is on `PATH`. Use PowerShell, CMD or Bash syntax appropriate to the actual shell. Never read or expose the local config file or API key as a troubleshooting shortcut.
+
+
+## Package executable paths for MCP clients
+
+Configure a local stdio server with the package's absolute executable path. Do not assume a GUI client inherits the terminal `PATH` or can resolve a bare `trmm-mcp` command.
+
+| Install type | Command |
+| --- | --- |
+| Windows MSI (per-user) | `C:/Users/<user>/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe` |
+| Linux DEB/RPM | `/usr/bin/trmm-mcp` |
+| macOS PKG | `/usr/local/bin/trmm-mcp` |
+| Flatpak | Absolute host path to `flatpak`; args: `run --command=trmm-mcp io.github.coff33ninja.trmm-mcp` |
+| Portable | Exact absolute path chosen by the operator |
+
+Pass `-config` and the config-file path as separate arguments for Tactical-integrated mode, or `-standalone` for project/release-only mode. Flatpak is different: its executable and configuration are inside the app sandbox, so launch through the host Flatpak command and do not pass a normal host config path. Verify launcher paths on the actual machine; the table gives package defaults, not a guarantee for custom or relocated installations. Keep API credentials in the protected server config, never in client registration.
+
+## Console command discovery
+
+The canonical executable is `trmm-mcp`. Before asking an agent to run it, resolve the exact command in the current shell instead of guessing that `trmm`, `trrm` or another abbreviation exists:
+
+| Shell | Discovery |
+| --- | --- |
+| PowerShell | `Get-Command trmm-mcp -ErrorAction SilentlyContinue` and `where.exe trmm-mcp` |
+| Windows CMD | `where trmm-mcp` |
+| Linux/macOS (Bash/Zsh) | `command -v trmm-mcp` and `type -a trmm-mcp` |
+
+If lookup fails, check the install-specific path in the platform guide. A failed PATH lookup is not proof that the package is absent. Inspect whether a result is an executable, alias, function, script or shim before using it as an MCP client's launch command. Do not install software or modify PATH without approval.
+
+After resolving the executable, use its actual help/version interface: `trmm-mcp -version` prints build identity and `trmm-mcp -h` / `trmm-mcp --help` displays supported flags. The `update` subcommand has separate usage; running `trmm-mcp update` without a subcommand prints its supported usage. Do not invent CLI commands. Shell command discovery is not MCP tool discovery: MCP operations must still be invoked through the connected MCP client and its live advertised tool schemas.

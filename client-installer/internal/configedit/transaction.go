@@ -31,6 +31,10 @@ type ApplyResult struct {
 }
 
 func Apply(path, backupPath, name, command string, args []string) (ApplyResult, error) {
+	return ApplyWithEnv(path, backupPath, name, command, args, nil)
+}
+
+func ApplyWithEnv(path, backupPath, name, command string, args []string, env map[string]string) (ApplyResult, error) {
 	if !filepath.IsAbs(path) || !filepath.IsAbs(backupPath) {
 		return ApplyResult{}, fmt.Errorf("configuration and backup paths must be absolute")
 	}
@@ -48,6 +52,13 @@ func Apply(path, backupPath, name, command string, args []string) (ApplyResult, 
 	}
 	if !filepath.IsAbs(command) {
 		return ApplyResult{}, fmt.Errorf("server executable path must be absolute")
+	}
+	inspection := InspectWithEnv(path, name, command, args, env)
+	if inspection.Status == "already-managed" {
+		return ApplyResult{ConfigPath: filepath.Clean(path), Status: "already-managed"}, nil
+	}
+	if inspection.Status != "not-present" {
+		return ApplyResult{}, fmt.Errorf("existing registration is not safe to modify: %s", inspection.Reason)
 	}
 	binaryInfo, err := os.Stat(command)
 	if err != nil || binaryInfo.IsDir() {
@@ -98,12 +109,12 @@ func Apply(path, backupPath, name, command string, args []string) (ApplyResult, 
 	}
 	if raw, exists := servers[name]; exists {
 		var current Registration
-		if err := json.Unmarshal(raw, &current); err == nil && current.Command == command && equalStrings(current.Args, args) {
+		if err := json.Unmarshal(raw, &current); err == nil && current.Command == command && equalStrings(current.Args, args) && equalEnv(current.Env, env) {
 			return ApplyResult{ConfigPath: path, Status: "already-managed"}, nil
 		}
 		return ApplyResult{}, fmt.Errorf("server name %q already exists with a different registration; refusing to overwrite", name)
 	}
-	entry, err := json.Marshal(Registration{Command: command, Args: args})
+	entry, err := json.Marshal(Registration{Command: command, Args: args, Env: env})
 	if err != nil {
 		return ApplyResult{}, err
 	}

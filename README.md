@@ -154,6 +154,19 @@ both. Every setting has a working default except the URL and key.
 git-ignored file. Relative paths resolve against the config file's directory.
 
 ## Client setup
+### Use the package's absolute path
+
+Register the installed executable by its absolute path. Do not assume an AI desktop client inherits the terminal `PATH`:
+
+| Package | MCP client command |
+| --- | --- |
+| Windows MSI | `C:/Users/<user>/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe` |
+| Linux DEB/RPM | `/usr/bin/trmm-mcp` |
+| macOS PKG | `/usr/local/bin/trmm-mcp` |
+| Flatpak | Absolute host path to `flatpak`; launch with `run --command=trmm-mcp io.github.coff33ninja.trmm-mcp` |
+| Portable binary | Exact absolute path where you placed the executable |
+
+The Windows MSI does not add the install directory to `PATH`. Flatpak is launched through the host Flatpak application because its MCP executable is inside the sandbox. See the platform installation guides for complete client-registration examples and configuration paths: [Windows](docs/WINDOWS.md), [Linux](docs/LINUX.md), [macOS](docs/MACOS.md), and [Flatpak](docs/FLATPAK.md).
 
 All clients use the same command; only the wrapper differs. Replace the paths.
 

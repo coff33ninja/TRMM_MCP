@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -60,29 +61,49 @@ func Supported(id string) bool {
 }
 
 func BuildAddArgs(id, name, binary string, serverArgs []string) ([]string, error) {
+	return BuildAddArgsWithEnv(id, name, binary, serverArgs, nil)
+}
+
+func BuildAddArgsWithEnv(id, name, binary string, serverArgs []string, env map[string]string) ([]string, error) {
 	if !validName(name) || !filepath.IsAbs(binary) {
 		return nil, fmt.Errorf("server name and absolute binary path are required")
 	}
 	args := []string{"mcp", "add"}
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	switch id {
 	case "claude-code":
-		args = append(args, "--transport", "stdio", "--scope", "user", name, "--", binary)
+		for _, key := range keys {
+			args = append(args, "--env", key+"="+env[key])
+		}
+		args = append(args, "--transport", "stdio", "--scope", "user", name)
 	case "codex-cli":
-		args = append(args, name, "--", binary)
+		args = append(args, name)
+		for _, key := range keys {
+			args = append(args, "--env", key+"="+env[key])
+		}
 	default:
 		return nil, fmt.Errorf("CLI registration is not supported for client %q", id)
 	}
+	args = append(args, "--", binary)
 	return append(args, serverArgs...), nil
 }
 
 func Apply(ctx context.Context, runner Runner, id, cliPath, configPath, backupPath, name, binary string, serverArgs []string) (Result, error) {
+	return ApplyWithEnv(ctx, runner, id, cliPath, configPath, backupPath, name, binary, serverArgs, nil)
+}
+
+func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, backupPath, name, binary string, serverArgs []string, env map[string]string) (Result, error) {
 	if runner == nil {
 		return Result{}, fmt.Errorf("CLI runner is required")
 	}
 	if !Supported(id) {
 		return Result{}, fmt.Errorf("CLI registration is not supported for client %q", id)
 	}
-	args, err := BuildAddArgs(id, name, binary, serverArgs)
+	args, err := BuildAddArgsWithEnv(id, name, binary, serverArgs, env)
 	if err != nil {
 		return Result{}, err
 	}
@@ -109,7 +130,7 @@ func Apply(ctx context.Context, runner Runner, id, cliPath, configPath, backupPa
 	if err != nil {
 		return Result{}, err
 	}
-	inspection, reason, err := Inspect(id, configPath, name, binary, serverArgs)
+	inspection, reason, err := InspectWithEnv(id, configPath, name, binary, serverArgs, env)
 	if err != nil {
 		return Result{}, fmt.Errorf("cannot safely inspect existing registration: %w", err)
 	}
@@ -255,11 +276,15 @@ func writeTransaction(tx Transaction, exclusive bool) error {
 }
 
 func Inspect(id, path, name, binary string, args []string) (string, string, error) {
+	return InspectWithEnv(id, path, name, binary, args, nil)
+}
+
+func InspectWithEnv(id, path, name, binary string, args []string, env map[string]string) (string, string, error) {
 	if !Supported(id) || !filepath.IsAbs(path) {
 		return "", "", fmt.Errorf("supported client ID and absolute config path are required")
 	}
 	if id == "claude-code" {
-		result := configedit.Inspect(path, name, binary, args)
+		result := configedit.InspectWithEnv(path, name, binary, args, env)
 		if result.Status == "invalid-config" || result.Status == "unreadable" {
 			return "", "", fmt.Errorf("%s: %s", result.Status, result.Reason)
 		}
@@ -289,8 +314,27 @@ func Inspect(id, path, name, binary string, args []string) (string, string, erro
 		return "not-present", "server name is not present in mcp_servers", nil
 	}
 	server, ok := entry.(map[string]any)
-	if !ok || len(server) != 2 {
+	if !ok || (len(server) != 2 && len(server) != 3) {
 		return "conflict", "existing Codex entry has unsupported fields or is not a stdio registration", nil
+	}
+	for key := range server {
+		if key != "command" && key != "args" && key != "env" {
+			return "conflict", "existing Codex entry has unsupported fields", nil
+		}
+	}
+	currentEnv := map[string]string{}
+	if rawEnv, exists := server["env"]; exists {
+		values, ok := rawEnv.(map[string]any)
+		if !ok {
+			return "conflict", "existing Codex environment must be a TOML table", nil
+		}
+		for key, value := range values {
+			text, ok := value.(string)
+			if !ok {
+				return "conflict", "existing Codex environment contains a non-string value", nil
+			}
+			currentEnv[key] = text
+		}
 	}
 	command, _ := server["command"].(string)
 	var currentArgs []string
@@ -303,10 +347,22 @@ func Inspect(id, path, name, binary string, args []string) (string, string, erro
 			currentArgs = append(currentArgs, text)
 		}
 	}
-	if command == binary && equalArgs(currentArgs, args) {
+	if command == binary && equalArgs(currentArgs, args) && equalStringMap(currentEnv, env) {
 		return "already-managed", "an identical Codex registration already exists", nil
 	}
-	return "conflict", "server name exists in Codex with a different command or arguments; refusing to overwrite", nil
+	return "conflict", "server name exists in Codex with a different command, arguments or environment; refusing to overwrite", nil
+}
+
+func equalStringMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		if b[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func equalArgs(a, b []string) bool {

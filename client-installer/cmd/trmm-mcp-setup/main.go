@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,6 +102,7 @@ func makePlan(args []string) {
 	binary := fs.String("binary", "", "absolute path to the trmm-mcp executable")
 	clientID := fs.String("client", "all", "client ID or all")
 	mode := fs.String("mode", "standalone", "standalone or integrated")
+	permission := fs.String("permission", "", "integrated mode permission: read-only or write-enabled (preview defaults to read-only)")
 	configPath := fs.String("config", "", "absolute core config path for integrated mode")
 	serverName := fs.String("name", "trmm-mcp", "MCP server name to register")
 	jsonOutput := fs.Bool("json", false, "write machine-readable JSON")
@@ -131,6 +134,7 @@ func makePlan(args []string) {
 		BinaryPath: *binary,
 		ConfigPath: *configPath,
 		Mode:       *mode,
+		Permission: *permission,
 		ServerName: *serverName,
 		Clients:    selected,
 	})
@@ -148,7 +152,7 @@ func makePlan(args []string) {
 		return
 	}
 
-	fmt.Printf("Read-only registration plan for %s (%s mode)\n", report.BinaryPath, *mode)
+	fmt.Printf("Read-only registration plan for %s (%s mode, %s permission)\n", report.BinaryPath, *mode, report.PermissionMode)
 	for _, item := range report.Plans {
 		fmt.Printf("\n%s [%s] %s via %s\n", item.ClientName, item.ClientID, item.Action, item.Method)
 		if item.Executable != "" {
@@ -157,6 +161,9 @@ func makePlan(args []string) {
 		}
 		if item.ConfigPath != "" {
 			fmt.Printf("  config: %s\n", item.ConfigPath)
+		}
+		for key, value := range item.Environment {
+			fmt.Printf("  environment: %s=%s\n", key, value)
 		}
 		if item.Inspection != nil {
 			fmt.Printf("  existing entry: %s (%s)\n", item.Inspection.Status, item.Inspection.Reason)
@@ -181,6 +188,7 @@ func applyRegistration(args []string) {
 	backup := fs.String("backup", "", "absolute path for the transaction backup")
 	name := fs.String("name", "trmm-mcp", "MCP server name")
 	mode := fs.String("mode", "standalone", "standalone or integrated")
+	permission := fs.String("permission", "", "integrated mode permission: read-only or write-enabled; prompts if omitted")
 	config := fs.String("config", "", "absolute core config path for integrated mode")
 	confirm := fs.Bool("yes", false, "confirm modifying the selected client configuration")
 	if err := fs.Parse(args); err != nil {
@@ -206,27 +214,40 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "selected client or its known configuration target was not detected")
 		os.Exit(2)
 	}
-	serverArgs := []string{"-standalone"}
-	if *mode == "integrated" {
-		if *config == "" || !filepath.IsAbs(*config) {
-			fmt.Fprintln(os.Stderr, "integrated mode requires an absolute --config path")
-			os.Exit(2)
-		}
-		serverArgs = []string{"-config", filepath.Clean(*config)}
-	} else if *mode != "standalone" {
+	if *mode != "standalone" && *mode != "integrated" {
 		fmt.Fprintln(os.Stderr, "mode must be standalone or integrated")
 		os.Exit(2)
 	}
+	if *mode == "integrated" && (*config == "" || !filepath.IsAbs(*config)) {
+		fmt.Fprintln(os.Stderr, "integrated mode requires an absolute --config path")
+		os.Exit(2)
+	}
+	selectedPermission, err := selectPermission(*mode, *permission)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	environment := map[string]string(nil)
+	if *mode == "integrated" {
+		writeValue := "false"
+		if selectedPermission == "write-enabled" {
+			writeValue = "true"
+		}
+		environment = map[string]string{"TRMM_ALLOW_WRITE": writeValue}
+	}
+	serverArgs := []string{"-standalone"}
+	if *mode == "integrated" {
+		serverArgs = []string{"-config", filepath.Clean(*config)}
+	}
 	var result any
-	var err error
 	if cliadapter.Supported(*clientID) {
 		if selected.Executable == "" || len(selected.ConfigPaths) == 0 {
 			fmt.Fprintln(os.Stderr, "selected client CLI or configuration path was not detected")
 			os.Exit(2)
 		}
-		result, err = cliadapter.Apply(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+		result, err = cliadapter.ApplyWithEnv(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, selected.ConfigPaths[0], *backup, *name, *binary, serverArgs, environment)
 	} else {
-		result, err = configedit.Apply(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs)
+		result, err = configedit.ApplyWithEnv(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs, environment)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -237,6 +258,44 @@ func applyRegistration(args []string) {
 	if err := enc.Encode(result); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+func selectPermission(mode, requested string) (string, error) {
+	if mode != "integrated" {
+		if requested != "" {
+			return "", fmt.Errorf("--permission is only valid with --mode integrated")
+		}
+		if mode != "standalone" {
+			return "", fmt.Errorf("mode must be standalone or integrated")
+		}
+		return "not-applicable", nil
+	}
+	if requested != "" {
+		if requested != "read-only" && requested != "write-enabled" {
+			return "", fmt.Errorf("--permission must be read-only or write-enabled")
+		}
+		return requested, nil
+	}
+	info, err := os.Stdin.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return "", fmt.Errorf("integrated mode requires an explicit --permission in non-interactive use")
+	}
+	fmt.Println("Tactical RMM permissions:")
+	fmt.Println("  read-only: inspect and report; state-changing tools remain disabled")
+	fmt.Println("  write-enabled: exposes management tools; consequential actions still require approval")
+	fmt.Print("Choose [R]ead-only or [W]rite-enabled (default: read-only): ")
+	line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
+	if readErr != nil && readErr != io.EOF {
+		return "", readErr
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "", "r", "read-only":
+		return "read-only", nil
+	case "w", "write", "write-enabled":
+		return "write-enabled", nil
+	default:
+		return "", fmt.Errorf("unrecognized permission choice %q; no registration was changed", strings.TrimSpace(line))
 	}
 }
 
@@ -285,13 +344,13 @@ func usage() {
 
 Usage:
   trmm-mcp-setup detect [--json]
-  trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--config PATH] [--json]
-  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--name NAME]
+  trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--permission read-only|write-enabled] [--config PATH] [--json]
+  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--name NAME]
   trmm-mcp-setup undo --backup PATH
   trmm-mcp-setup version
   trmm-mcp-setup help
 
-detect and plan are read-only. apply requires explicit --yes and a separate backup path.
+detect and plan are read-only. Integrated plan previews default to read-only unless --permission is supplied. Integrated apply asks for read-only or write-enabled permission unless --permission is supplied; non-interactive runs must pass it explicitly. apply also requires --yes and a separate backup path.
 undo restores only when the configuration has not changed since apply.
 Apply/undo support Claude Code and Codex CLI through their official CLIs, plus Claude Desktop, Cursor and Windsurf JSON configs. CLI transactions use exact config snapshots and refuse rollback after subsequent edits.
 `) + "\n")

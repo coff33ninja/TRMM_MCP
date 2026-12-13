@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Implemented explicit Tactical permission selection in the AI-client installer. Integrated registrations now write `TRMM_ALLOW_WRITE=false` for read-only or `true` for write-enabled access across the five apply-capable adapters, with interactive prompting and non-interactive explicit-choice enforcement. Plan output and schemas include the permission choice.
+- Added explicit AI onboarding guidance for read-only versus write-enabled Tactical access. The AI must disclose current permissions, ask before enabling writes, keep read-only as the fallback, and verify the refreshed live tool set. Embedded handbook revision increased to 8.
 - Clarified updater metadata so Windows portable activation is reported as a platform capability, not as proof that the currently running executable is a portable install. Current installation ownership is explicitly reported as undetected; MSI users are directed to Windows Installer.
 
 ### Added

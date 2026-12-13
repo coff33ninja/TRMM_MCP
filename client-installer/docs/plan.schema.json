@@ -4,10 +4,11 @@
   "title": "trmm-mcp-setup read-only plan",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "mode", "server_name", "binary_path", "server_arguments", "plans", "notice"],
+  "required": ["schema_version", "mode", "permission_mode", "server_name", "binary_path", "server_arguments", "plans", "notice"],
   "properties": {
     "schema_version": { "const": 1 },
     "mode": { "const": "read-only-plan" },
+    "permission_mode": { "enum": ["not-applicable", "read-only", "write-enabled"] },
     "server_name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
     "binary_path": { "type": "string", "minLength": 1 },
     "server_arguments": { "type": "array", "items": { "type": "string" } },
@@ -27,6 +28,7 @@
           "executable": { "type": "string" },
           "arguments": { "type": "array", "items": { "type": "string" } },
           "config_path": { "type": "string" },
+          "environment": { "type": "object", "additionalProperties": { "type": "string" } },
           "config_snippet": { "type": "object" },
           "conflict_check": { "enum": ["not-supported", "performed", "failed"] },
           "inspection": {

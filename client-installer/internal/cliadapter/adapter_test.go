@@ -225,3 +225,88 @@ func TestApplyRejectsExistingBackup(t *testing.T) {
 		t.Fatal("expected existing backup rejection")
 	}
 }
+
+func TestBuildAddArgsWithPermissionForCLIAdapters(t *testing.T) {
+	binary, err := filepath.Abs(filepath.Join("Tools", "trmm-mcp.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"TRMM_ALLOW_WRITE": "false"}
+	serverArgs := []string{"-config", "C:/secure/trmm-mcp.toml"}
+	cases := []struct {
+		id   string
+		want []string
+	}{
+		{"claude-code", []string{"mcp", "add", "--env", "TRMM_ALLOW_WRITE=false", "--transport", "stdio", "--scope", "user", "trmm-mcp", "--", binary, "-config", "C:/secure/trmm-mcp.toml"}},
+		{"codex-cli", []string{"mcp", "add", "trmm-mcp", "--env", "TRMM_ALLOW_WRITE=false", "--", binary, "-config", "C:/secure/trmm-mcp.toml"}},
+	}
+	for _, tc := range cases {
+		got, err := BuildAddArgsWithEnv(tc.id, "trmm-mcp", binary, serverArgs, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s args = %#v, want %#v", tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestCodexInspectChecksPermissionEnvironment(t *testing.T) {
+	_, binary, config, _ := fixture(t)
+	content := "[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"false\"\n"
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-config", "C:/secure/trmm-mcp.toml"}
+	status, _, err := InspectWithEnv("codex-cli", config, "trmm-mcp", binary, args, map[string]string{"TRMM_ALLOW_WRITE": "false"})
+	if err != nil || status != "already-managed" {
+		t.Fatalf("read-only registration status=%q err=%v", status, err)
+	}
+	status, _, err = InspectWithEnv("codex-cli", config, "trmm-mcp", binary, args, map[string]string{"TRMM_ALLOW_WRITE": "true"})
+	if err != nil || status != "conflict" {
+		t.Fatalf("different permission must conflict, status=%q err=%v", status, err)
+	}
+}
+
+func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
+	for _, id := range []string{"claude-code", "codex-cli"} {
+		t.Run(id, func(t *testing.T) {
+			cli, binary, config, backup := fixture(t)
+			serverArgs := []string{"-config", "C:/secure/trmm-mcp.toml"}
+			env := map[string]string{"TRMM_ALLOW_WRITE": "true"}
+			if id == "claude-code" {
+				config = filepath.Join(filepath.Dir(config), "claude.json")
+				if err := os.WriteFile(config, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runner := &fakeRunner{run: func(_ string, args []string) error {
+				joined := strings.Join(args, " ")
+				if !strings.Contains(joined, "TRMM_ALLOW_WRITE=true") {
+					t.Fatalf("CLI arguments omitted selected permission: %v", args)
+				}
+				if id == "claude-code" {
+					entry := map[string]any{"type": "stdio", "command": binary, "args": serverArgs, "env": env}
+					payload, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"trmm-mcp": entry}})
+					return os.WriteFile(config, payload, 0o600)
+				}
+				content := "[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"true\"\n"
+				return os.WriteFile(config, []byte(content), 0o600)
+			}}
+			result, err := ApplyWithEnv(context.Background(), runner, id, cli, config, backup, "trmm-mcp", binary, serverArgs, env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Status != "applied" {
+				t.Fatalf("apply status=%q", result.Status)
+			}
+			status, _, err := InspectWithEnv(id, config, "trmm-mcp", binary, serverArgs, env)
+			if err != nil || status != "already-managed" {
+				t.Fatalf("post-apply status=%q err=%v", status, err)
+			}
+			if _, err := Undo(backup); err != nil {
+				t.Fatalf("undo failed: %v", err)
+			}
+		})
+	}
+}

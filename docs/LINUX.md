@@ -73,3 +73,19 @@ The embedded trmm-mcp update command verifies signed release metadata and stages
 ## CI validation coverage
 
 DEB and RPM packages are produced for AMD64 and ARM64. The install, upgrade and removal lifecycle currently runs on an AMD64 Ubuntu runner; ARM64 package generation is validated, but the packages are not yet installed on native ARM64 Linux hardware in CI. Flatpak has a separate validation note in [the Flatpak guide](FLATPAK.md).
+
+
+## Register the installed executable with an AI client
+
+Use `/usr/bin/trmm-mcp` as the command for DEB/RPM installations. Configure the absolute path rather than relying on `PATH`, because desktop AI clients may not inherit the interactive shell environment.
+
+Example Tactical-integrated stdio registration (adapt the surrounding structure to the client's documented schema):
+
+```json
+{
+  "command": "/usr/bin/trmm-mcp",
+  "args": ["-config", "/home/<user>/.config/trmm-mcp/config.toml"]
+}
+```
+
+Replace `<user>` with the actual home-directory name. For standalone mode use `"args": ["-standalone"]`. Pass `-config` and its path as separate arguments. Keep the API key in the protected config file, not in the AI-client registration.

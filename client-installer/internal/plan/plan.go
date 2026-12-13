@@ -15,18 +15,20 @@ type Request struct {
 	BinaryPath string
 	ConfigPath string
 	Mode       string
+	Permission string
 	ServerName string
 	Clients    []clients.Client
 }
 
 type Report struct {
-	SchemaVersion int          `json:"schema_version"`
-	Mode          string       `json:"mode"`
-	ServerName    string       `json:"server_name"`
-	BinaryPath    string       `json:"binary_path"`
-	Arguments     []string     `json:"server_arguments"`
-	Plans         []ClientPlan `json:"plans"`
-	Notice        string       `json:"notice"`
+	SchemaVersion  int          `json:"schema_version"`
+	Mode           string       `json:"mode"`
+	PermissionMode string       `json:"permission_mode"`
+	ServerName     string       `json:"server_name"`
+	BinaryPath     string       `json:"binary_path"`
+	Arguments      []string     `json:"server_arguments"`
+	Plans          []ClientPlan `json:"plans"`
+	Notice         string       `json:"notice"`
 }
 
 type ClientPlan struct {
@@ -38,6 +40,7 @@ type ClientPlan struct {
 	Executable    string                 `json:"executable,omitempty"`
 	Arguments     []string               `json:"arguments,omitempty"`
 	ConfigPath    string                 `json:"config_path,omitempty"`
+	Environment   map[string]string      `json:"environment,omitempty"`
 	ConfigSnippet map[string]any         `json:"config_snippet,omitempty"`
 	ConflictCheck string                 `json:"conflict_check"`
 	Inspection    *configedit.Inspection `json:"inspection,omitempty"`
@@ -56,6 +59,24 @@ func Build(req Request) (Report, error) {
 	}
 	if req.Mode != "standalone" && req.Mode != "integrated" {
 		return Report{}, fmt.Errorf("unsupported mode %q: use standalone or integrated", req.Mode)
+	}
+	permissionMode := "not-applicable"
+	environment := map[string]string(nil)
+	if req.Mode == "integrated" {
+		permissionMode = req.Permission
+		if permissionMode == "" {
+			permissionMode = "read-only"
+		}
+		if permissionMode != "read-only" && permissionMode != "write-enabled" {
+			return Report{}, fmt.Errorf("permission must be read-only or write-enabled")
+		}
+		writeValue := "false"
+		if permissionMode == "write-enabled" {
+			writeValue = "true"
+		}
+		environment = map[string]string{"TRMM_ALLOW_WRITE": writeValue}
+	} else if req.Permission != "" {
+		return Report{}, fmt.Errorf("permission is only applicable to integrated mode")
 	}
 	if !filepath.IsAbs(req.BinaryPath) {
 		return Report{}, fmt.Errorf("binary path must be absolute")
@@ -79,13 +100,14 @@ func Build(req Request) (Report, error) {
 	}
 
 	report := Report{
-		SchemaVersion: 1,
-		Mode:          "read-only-plan",
-		ServerName:    req.ServerName,
-		BinaryPath:    filepath.Clean(req.BinaryPath),
-		Arguments:     serverArgs,
-		Plans:         make([]ClientPlan, 0, len(req.Clients)),
-		Notice:        "Preview only. JSON and TOML adapters inspect only the selected registration without changing configuration. Claude Code and Codex CLI apply paths use the official client CLI after independent conflict preflight; existing registration values and secrets are not copied into installer output.",
+		SchemaVersion:  1,
+		Mode:           "read-only-plan",
+		PermissionMode: permissionMode,
+		ServerName:     req.ServerName,
+		BinaryPath:     filepath.Clean(req.BinaryPath),
+		Arguments:      serverArgs,
+		Plans:          make([]ClientPlan, 0, len(req.Clients)),
+		Notice:         "Preview only. JSON and TOML adapters inspect only the selected registration without changing configuration. Claude Code and Codex CLI apply paths use the official client CLI after independent conflict preflight; existing registration values and secrets are not copied into installer output.",
 	}
 
 	for _, client := range req.Clients {
@@ -110,7 +132,8 @@ func Build(req Request) (Report, error) {
 				break
 			}
 			item.Method = "cli"
-			item.Arguments, _ = cliadapter.BuildAddArgs(client.ID, req.ServerName, req.BinaryPath, serverArgs)
+			item.Arguments, _ = cliadapter.BuildAddArgsWithEnv(client.ID, req.ServerName, req.BinaryPath, serverArgs, environment)
+			item.Environment = environment
 			if len(client.ConfigPaths) == 0 {
 				item.ConflictCheck = "failed"
 				item.Action = "conflict"
@@ -118,7 +141,7 @@ func Build(req Request) (Report, error) {
 				break
 			}
 			item.ConfigPath = client.ConfigPaths[0]
-			status, reason, inspectErr := cliadapter.Inspect(client.ID, item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs)
+			status, reason, inspectErr := cliadapter.InspectWithEnv(client.ID, item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs, environment)
 			if inspectErr != nil {
 				item.ConflictCheck = "failed"
 				item.Action = "conflict"
@@ -140,6 +163,10 @@ func Build(req Request) (Report, error) {
 				break
 			}
 			item.Arguments = append([]string{"mcp", "add", "--global", req.ServerName, "--", req.BinaryPath}, serverArgs...)
+			item.Environment = environment
+			if req.Mode == "integrated" {
+				item.Notes = append(item.Notes, "OpenCode apply is preview-only; environment injection is shown separately and is not applied by this adapter.")
+			}
 		case "vscode-copilot":
 			if !hasCLI(&item, client.Executable) {
 				break
@@ -150,6 +177,10 @@ func Build(req Request) (Report, error) {
 				"command": req.BinaryPath,
 				"args":    serverArgs,
 			}
+			if len(environment) > 0 {
+				config["env"] = environment
+			}
+			item.Environment = environment
 			payload, err := json.Marshal(config)
 			if err != nil {
 				return Report{}, fmt.Errorf("encode VS Code registration: %w", err)
@@ -162,15 +193,13 @@ func Build(req Request) (Report, error) {
 				return Report{}, fmt.Errorf("client %s has no known configuration path", client.ID)
 			}
 			item.ConfigPath = client.ConfigPaths[0]
-			item.ConfigSnippet = map[string]any{
-				"mcpServers": map[string]any{
-					req.ServerName: map[string]any{
-						"command": req.BinaryPath,
-						"args":    serverArgs,
-					},
-				},
+			entry := map[string]any{"command": req.BinaryPath, "args": serverArgs}
+			if len(environment) > 0 {
+				entry["env"] = environment
 			}
-			inspection := configedit.Inspect(item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs)
+			item.Environment = environment
+			item.ConfigSnippet = map[string]any{"mcpServers": map[string]any{req.ServerName: entry}}
+			inspection := configedit.InspectWithEnv(item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs, environment)
 			item.Inspection = &inspection
 			item.ConflictCheck = inspection.ConflictCheck
 			switch inspection.Status {
@@ -183,6 +212,9 @@ func Build(req Request) (Report, error) {
 		default:
 			item.Action = "unsupported"
 			item.Notes = []string{"No registration adapter exists for this client."}
+		}
+		if req.Mode == "integrated" {
+			item.Notes = append(item.Notes, "Permission choice is explicit in this preview; the client registration sets TRMM_ALLOW_WRITE to override the protected TOML value.")
 		}
 		item.Notes = append(item.Notes, "Preview only; no configuration was changed.")
 		report.Plans = append(report.Plans, item)

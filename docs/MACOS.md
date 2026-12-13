@@ -67,3 +67,19 @@ credentials.
 ## CI validation coverage
 
 The release workflow builds both AMD64 and ARM64 PKG installers. The current PKG install, upgrade, reinstall and uninstall lifecycle test runs on the native architecture of the hosted macOS runner; CI does not yet run a separate full lifecycle on both architectures.
+
+
+## Register the installed executable with an AI client
+
+The PKG installs the executable at `/usr/local/bin/trmm-mcp`. Use that absolute path in the client's local stdio MCP configuration rather than relying on `PATH`.
+
+Example Tactical-integrated registration (adapt the surrounding structure to the client's documented schema):
+
+```json
+{
+  "command": "/usr/local/bin/trmm-mcp",
+  "args": ["-config", "/Users/<user>/Library/Application Support/trmm-mcp/config.toml"]
+}
+```
+
+Replace `<user>` with the actual macOS home-directory name. For standalone mode use `"args": ["-standalone"]`. Keep the API key in the protected config file, not in the AI-client registration.

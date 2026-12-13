@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
@@ -223,4 +224,65 @@ func testBinary(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestIntegratedPlansCarryPermissionForEveryApplyAdapter(t *testing.T) {
+	binary := testBinary(t)
+	dir := t.TempDir()
+	clientsToPlan := []clients.Client{
+		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(dir, "claude.json")}},
+		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(dir, "config.toml")}},
+		{ID: "claude-desktop", Name: "Claude Desktop", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "desktop.json")}},
+		{ID: "cursor", Name: "Cursor", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "cursor.json")}},
+		{ID: "windsurf", Name: "Windsurf", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "windsurf.json")}},
+	}
+	for _, permission := range []string{"read-only", "write-enabled"} {
+		report, err := Build(Request{BinaryPath: binary, ConfigPath: filepath.Join(dir, "trmm-mcp.toml"), Mode: "integrated", Permission: permission, Clients: clientsToPlan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.PermissionMode != permission {
+			t.Fatalf("permission mode=%q want %q", report.PermissionMode, permission)
+		}
+		wantValue := "false"
+		if permission == "write-enabled" {
+			wantValue = "true"
+		}
+		for _, item := range report.Plans {
+			if item.Action != "would-register" {
+				t.Errorf("%s action=%q", item.ClientID, item.Action)
+				continue
+			}
+			if item.Environment["TRMM_ALLOW_WRITE"] != wantValue {
+				t.Errorf("%s env=%v", item.ClientID, item.Environment)
+			}
+			if item.ClientID == "claude-code" || item.ClientID == "codex-cli" {
+				joined := strings.Join(item.Arguments, " ")
+				if !strings.Contains(joined, "TRMM_ALLOW_WRITE="+wantValue) {
+					t.Errorf("%s CLI args lack permission env: %v", item.ClientID, item.Arguments)
+				}
+			} else {
+				servers := item.ConfigSnippet["mcpServers"].(map[string]any)
+				entry := servers["trmm-mcp"].(map[string]any)
+				env := entry["env"].(map[string]string)
+				if env["TRMM_ALLOW_WRITE"] != wantValue {
+					t.Errorf("%s config env=%v", item.ClientID, env)
+				}
+			}
+		}
+	}
+}
+
+func TestIntegratedPlanDefaultsToReadOnlyAndStandaloneRejectsPermission(t *testing.T) {
+	binary := testBinary(t)
+	report, err := Build(Request{BinaryPath: binary, Mode: "integrated", ConfigPath: filepath.Join(t.TempDir(), "trmm.toml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.PermissionMode != "read-only" {
+		t.Fatalf("default permission=%q", report.PermissionMode)
+	}
+	if _, err := Build(Request{BinaryPath: binary, Mode: "standalone", Permission: "write-enabled"}); err == nil {
+		t.Fatal("standalone must reject Tactical permission setting")
+	}
 }

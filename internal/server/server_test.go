@@ -545,7 +545,7 @@ func TestTacticalMCPInitializationContract(t *testing.T) {
 	if init.Instructions == "" {
 		t.Fatal("MCP initialize instructions are empty")
 	}
-	for _, want := range []string{"tactical_rmm_guide", "trmm_handbook", "trmm_server_info", "trmm_api_compatibility"} {
+	for _, want := range []string{"tactical_rmm_guide", "trmm_handbook", "trmm_server_info", "trmm_api_compatibility", "write permission onboarding", "read-only", "TRMM_ALLOW_WRITE=true", "Never enable it silently"} {
 		if !strings.Contains(init.Instructions, want) {
 			t.Errorf("initialize instructions missing %q", want)
 		}
