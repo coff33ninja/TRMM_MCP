@@ -1,4 +1,19 @@
-# trmm-mcp
+<p align="center">
+  <img src="assets/icon-128.png" alt="trmm-mcp application icon" width="112" height="112">
+</p>
+
+<h1 align="center">trmm-mcp</h1>
+
+<p align="center">
+  <a href="https://github.com/coff33ninja/TRMM_MCP/actions/workflows/ci.yml"><img src="https://github.com/coff33ninja/TRMM_MCP/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/coff33ninja/TRMM_MCP/actions/workflows/release.yml"><img src="https://github.com/coff33ninja/TRMM_MCP/actions/workflows/release.yml/badge.svg" alt="Release workflow status"></a>
+  <a href="https://github.com/coff33ninja/TRMM_MCP/releases/latest"><img src="https://img.shields.io/github/v/release/coff33ninja/TRMM_MCP?label=stable%20release" alt="Latest stable release"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/github/go-mod/go-version/coff33ninja/TRMM_MCP" alt="Go version"></a>
+  <a href="https://github.com/coff33ninja/TRMM_MCP/blob/main/LICENSE"><img src="https://img.shields.io/github/license/coff33ninja/TRMM_MCP" alt="MIT License"></a>
+  <a href="https://codecov.io/gh/coff33ninja/TRMM_MCP"><img src="https://codecov.io/gh/coff33ninja/TRMM_MCP/branch/main/graph/badge.svg" alt="Coverage"></a>
+  <a href="https://github.com/coff33ninja/TRMM_MCP/releases"><img src="https://img.shields.io/github/downloads/coff33ninja/TRMM_MCP/total" alt="GitHub downloads"></a>
+  <a href="https://github.com/coff33ninja/TRMM_MCP/commits/main"><img src="https://img.shields.io/github/last-commit/coff33ninja/TRMM_MCP" alt="Last commit"></a>
+</p>
 
 **An independent side project. Not affiliated with, endorsed by, or an official product of Tactical RMM.**
 
@@ -420,3 +435,7 @@ Build a local executable on Windows with:
 Local builds embed the `VERSION` value, Git commit, UTC build time and dirty-tree
 status. For a release build, require an exact matching tag and a clean tree with
 `.\scripts\build.ps1 -RequireTag -RequireClean`. Official multi-platform releases are built from Git tags by GoReleaser and the GitHub Release workflow. The immutable historical `v0.1.0-rc.2` candidate retains its original Windows ZIP and Linux/macOS TAR.GZ assets; do not treat those as the current package layout. New development prereleases publish direct binaries, Windows MSI packages, Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed manifests. Tagged RC releases include Flatpak and Windows MSI; stable releases include Windows MSI and macOS PKG installers. MSI and PKG are currently unsigned by their platform vendors. Release candidates use prerelease tags such as `v0.2.0-rc.1`; stable releases use `v0.2.0`. The release automation extracts the exact matching section from `CHANGELOG.md` for the GitHub release notes. See [`docs/RELEASING.md`](docs/RELEASING.md) for the complete package matrix and validation status.
+
+## License
+
+TRMM_MCP is licensed under the [MIT License](LICENSE). See the `LICENSE` file for the full license text.

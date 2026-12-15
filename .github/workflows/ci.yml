@@ -61,7 +61,7 @@ jobs:
         run: go build -trimpath -o /tmp/release-manifest ./cmd/release-manifest
 
       - name: Run tests with race detector
-        run: go test -race -count=1 ./...
+        run: go test -race -coverprofile=coverage-core.txt -count=1 ./...
 
       - name: Run go vet
         run: go vet ./...
@@ -94,7 +94,7 @@ jobs:
 
       - name: Test separate AI-client installer module
         working-directory: client-installer
-        run: go test -race -count=1 ./...
+        run: go test -race -coverprofile=coverage-client-installer.txt -count=1 ./...
 
       - name: Vet separate AI-client installer module
         working-directory: client-installer
@@ -108,6 +108,41 @@ jobs:
         run: |
           python -m json.tool client-installer/docs/detection.schema.json > /dev/null
           python -m json.tool client-installer/docs/plan.schema.json > /dev/null
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage-reports
+          path: |
+            coverage-core.txt
+            client-installer/coverage-client-installer.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: Upload coverage to Codecov
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Download coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-coverage-reports
+          path: coverage
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/coverage-core.txt,coverage/client-installer/coverage-client-installer.txt
+          use_oidc: true
+          fail_ci_if_error: true
 
   platform-smoke:
     name: Native tests and build (${{ matrix.os }})
