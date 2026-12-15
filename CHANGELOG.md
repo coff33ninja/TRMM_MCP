@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clarified updater metadata so Windows portable activation is reported as a platform capability, not as proof that the currently running executable is a portable install. Current installation ownership is explicitly reported as undetected; MSI users are directed to Windows Installer.
 
 ### Added
+- Integrated the application icon assets into Windows executable resources, Linux DEB/RPM packages and Flatpak bundles, with AppStream metadata and CI asset validation.
 - Added a versioned Tactical RMM handbook embedded in the binary, including official API authentication, Swagger/beta API and future capability guidance, exposed through read-only MCP tool/resource access without runtime network dependency.
 - Added the `tactical_rmm_guide` MCP prompt with task/target/depth arguments, discovery-first workflows, permission guidance, script capability honesty and maintainer feedback instructions.
 - Added `trmm_api_compatibility` with safe read-only version and response-shape probes, sanitized drift classification, and build/handbook metadata.

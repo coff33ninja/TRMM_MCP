@@ -47,6 +47,7 @@ jobs:
           bash -n scripts/verify-published-release-checksums.sh
           bash -n scripts/test-release-checksums.sh
           bash scripts/test-release-checksums.sh
+          go run ./scripts/test-icon-assets.go
           printf '0.1.0-rc.2\n' > "$RUNNER_TEMP/rc-version"
           rc_version="$(GITHUB_RUN_NUMBER=104 GITHUB_RUN_ATTEMPT=1 bash scripts/next-development-version.sh "$RUNNER_TEMP/rc-version")"
           test "$rc_version" = "0.1.0-rc.2.dev.104.1"

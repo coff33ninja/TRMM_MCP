@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1221"/>
+      <stop offset="100%" stop-color="#17253B"/>
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle background -->
+  <rect x="16" y="16" width="480" height="480" rx="108" ry="108" fill="url(#bgGrad)" stroke="#334155" stroke-width="6"/>
+
+  <!-- Left & Right MCP bridge connectors -->
+  <line x1="78" y1="256" x2="134" y2="256" stroke="#38BDF8" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="78" cy="256" r="22" fill="#38BDF8"/>
+
+  <line x1="378" y1="256" x2="434" y2="256" stroke="#0284C7" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="434" cy="256" r="22" fill="#10B981"/>
+
+  <!-- Central permission-conscious shield / MCP core -->
+  <path d="M 256 98
+           L 378 144
+           L 378 264
+           C 378 342 326 394 256 420
+           C 186 394 134 342 134 264
+           L 134 144 Z"
+        fill="#0F172A" fill-opacity="0.92"
+        stroke="url(#shieldGrad)" stroke-width="24" stroke-linejoin="round"/>
+
+  <!-- Terminal prompt chevron '>' -->
+  <polyline points="194,210 248,256 194,302"
+            fill="none" stroke="#F8FAFC" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Bridge / prompt underscore '_' in emerald -->
+  <line x1="270" y1="302" x2="324" y2="302"
+        stroke="url(#accentGrad)" stroke-width="28" stroke-linecap="round"/>
+</svg>

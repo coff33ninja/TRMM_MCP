@@ -175,6 +175,13 @@ and not notarized; Apple Developer ID signing remains pending. Homebrew is
 deferred while the repository and release assets remain private. See
 [`MACOS.md`](MACOS.md).
 
+Application identity assets are part of the packaging contract. Windows server builds
+embed the multi-resolution ICO as a PE icon resource. Linux DEB/RPM and Flatpak
+include the shared hicolor PNG/SVG set and AppStream metadata. macOS PKG remains
+a CLI package, so the ICNS export is retained for a future `.app` wrapper rather
+than installed as an unused system file. CI validates the source formats and
+cross-builds both Windows architectures with their resources.
+
 Every distributable must have a SHA-256 entry and map to the same immutable
 tagged source. The release workflow appends MSI, macOS PKG and Flatpak checksums to
 GoReleaser's checksum file, uploads those assets, then generates and signs

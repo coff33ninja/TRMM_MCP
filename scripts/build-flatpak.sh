@@ -50,6 +50,22 @@ build_one() {
   mkdir -p "$build_dir/files/bin"
   install -m 0755 "$server" "$build_dir/files/bin/trmm-mcp"
 
+  # Ship the shared application identity assets in the sandbox export. This is
+  # a console application, so deliberately do not create a desktop launcher.
+  for size in 16 32 48 64 128 256 512; do
+    mkdir -p "$build_dir/files/share/icons/hicolor/${size}x${size}/apps"
+    install -m 0644 "assets/icon-${size}.png" \
+      "$build_dir/files/share/icons/hicolor/${size}x${size}/apps/io.github.coff33ninja.trmm-mcp.png"
+  done
+  mkdir -p "$build_dir/files/share/icons/hicolor/scalable/apps" "$build_dir/files/share/metainfo"
+  install -m 0644 assets/icon.svg \
+    "$build_dir/files/share/icons/hicolor/scalable/apps/io.github.coff33ninja.trmm-mcp.svg"
+  install -m 0644 assets/io.github.coff33ninja.trmm-mcp.metainfo.xml \
+    "$build_dir/files/share/metainfo/io.github.coff33ninja.trmm-mcp.metainfo.xml"
+  test -s "$build_dir/files/share/icons/hicolor/512x512/apps/io.github.coff33ninja.trmm-mcp.png"
+  test -s "$build_dir/files/share/icons/hicolor/scalable/apps/io.github.coff33ninja.trmm-mcp.svg"
+  test -s "$build_dir/files/share/metainfo/io.github.coff33ninja.trmm-mcp.metainfo.xml"
+
   # No host filesystem, home directory, D-Bus, device, or service access.
   # Config and cache remain in Flatpak's private per-app XDG directories.
   flatpak build-finish --no-inherit-permissions --command=trmm-mcp \
@@ -76,6 +92,8 @@ build_one() {
       'trmm-mcp -config "$XDG_CONFIG_HOME/trmm-mcp/config.toml" -init >/dev/null'
     flatpak run --user --command=sh "$app_id" -c \
       'test -s "$XDG_CONFIG_HOME/trmm-mcp/config.toml"'
+    flatpak run --user --command=sh "$app_id" -c \
+      'test -s /app/share/icons/hicolor/512x512/apps/io.github.coff33ninja.trmm-mcp.png && test -s /app/share/metainfo/io.github.coff33ninja.trmm-mcp.metainfo.xml'
 
     permissions="$(flatpak info --user --show-permissions "$app_id")"
     grep -q 'shared=network;' <<< "$permissions" || {

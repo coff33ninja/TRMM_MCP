@@ -18,3 +18,39 @@ contents:
     dst: /usr/share/doc/trmm-mcp/CHANGELOG.md
   - src: config.example.toml
     dst: /usr/share/doc/trmm-mcp/config.example.toml
+  - src: assets/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.coff33ninja.trmm-mcp.svg
+    file_info:
+      mode: 0644
+  - src: assets/icon-16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/icon-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/io.github.coff33ninja.trmm-mcp.png
+    file_info:
+      mode: 0644
+  - src: assets/io.github.coff33ninja.trmm-mcp.metainfo.xml
+    dst: /usr/share/metainfo/io.github.coff33ninja.trmm-mcp.metainfo.xml
+    file_info:
+      mode: 0644

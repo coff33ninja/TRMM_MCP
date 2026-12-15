@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="console-application">
+  <id>io.github.coff33ninja.trmm-mcp</id>
+  <name>trmm-mcp</name>
+  <summary>Permission-conscious MCP bridge for AI agents</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      An independent, standalone Model Context Protocol server for connecting
+      AI agents to supported management APIs. Read-only by default, with
+      state-changing tools exposed only when explicitly enabled by the operator.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/coff33ninja/TRMM_MCP</url>
+  <url type="bugtracker">https://github.com/coff33ninja/TRMM_MCP/issues</url>
+  <launchable type="console">trmm-mcp</launchable>
+  <icon type="stock">io.github.coff33ninja.trmm-mcp</icon>
+  <provides>
+    <binary>trmm-mcp</binary>
+  </provides>
+</component>

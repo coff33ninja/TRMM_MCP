@@ -84,6 +84,12 @@ See the
 | macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned .pkg | One executable contains the MCP server and update CLI. See [macOS installer notes](docs/MACOS.md). |
 | Flatpak | AMD64/ARM64 bundles | Published in development prereleases; CLI-only sandbox with network access. Update through Flatpak. See [Flatpak notes](docs/FLATPAK.md). |
 
+Native packages include the shared application identity assets: Windows executables
+carry an embedded multi-resolution icon, while Linux DEB/RPM and Flatpak
+packages install hicolor icons and AppStream metadata. The macOS ICNS export is
+reserved for a future application bundle because the current PKG installs a
+command-line executable only.
+
 Native packages do not install a background service, open ports, change firewall
 rules, or register AI clients. Linux package removal uses `sudo apt remove trmm-mcp`
 or `sudo dnf remove trmm-mcp`. See [Linux package notes](docs/LINUX.md) for install, upgrade and removal details. MSI-managed Windows installations must be upgraded
