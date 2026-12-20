@@ -30,8 +30,12 @@ func (s *Server) registerInfoTools(srv *mcp.Server) {
 
 func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ serverInfoInput) (*mcp.CallToolResult, any, error) {
 	var b strings.Builder
-	b.WriteString("MCP server: ");b.WriteString(version.String());b.WriteString("\n")
-	b.WriteString("Base URL: ");b.WriteString(s.api.BaseURL());b.WriteString("\n")
+	b.WriteString("MCP server: ")
+	b.WriteString(version.String())
+	b.WriteString("\n")
+	b.WriteString("Base URL: ")
+	b.WriteString(s.api.BaseURL())
+	b.WriteString("\n")
 
 	var notes []string
 	raw, err := s.api.Get(ctx, "/core/dashinfo/", nil)
@@ -51,7 +55,8 @@ func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ s
 	if latest != "" && latest != ver {
 		line += " (latest available: " + latest + ")"
 	}
-	b.WriteString(line);b.WriteString("\n")
+	b.WriteString(line)
+	b.WriteString("\n")
 
 	clients, clientsErr := s.listClients(ctx)
 	if clientsErr != nil {
@@ -103,7 +108,9 @@ func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		b.WriteString("Write actions: disabled (tactical.allow_write = false)\n")
 	}
 	for _, n := range notes {
-		b.WriteString("warning: ");b.WriteString(n);b.WriteString("\n")
+		b.WriteString("warning: ")
+		b.WriteString(n)
+		b.WriteString("\n")
 	}
 	return s.respond(strings.TrimRight(b.String(), "\n"))
 }

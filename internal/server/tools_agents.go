@@ -663,7 +663,8 @@ func (s *Server) toolAgentEventLog(ctx context.Context, _ *mcp.CallToolRequest, 
 	for _, k := range sortedKeys(levels) {
 		levelParts = append(levelParts, fmt.Sprintf("%s=%d", k, levels[k]))
 	}
-	b.WriteString(strings.Join(levelParts, ", "));b.WriteString("\n")
+	b.WriteString(strings.Join(levelParts, ", "))
+	b.WriteString("\n")
 	b.WriteString("Top sources: ")
 	sourceKeys := sortedKeys(sources)
 	if len(sourceKeys) > 5 {
@@ -673,10 +674,12 @@ func (s *Server) toolAgentEventLog(ctx context.Context, _ *mcp.CallToolRequest, 
 	for _, k := range sourceKeys {
 		sourceParts = append(sourceParts, fmt.Sprintf("%s=%d", k, sources[k]))
 	}
-	b.WriteString(strings.Join(sourceParts, ", "));b.WriteString("\n\n")
+	b.WriteString(strings.Join(sourceParts, ", "))
+	b.WriteString("\n\n")
 	b.WriteString(table([]string{"TIME", "LEVEL", "SOURCE", "ID", "MESSAGE"}, rows))
 	if note := listNote(len(rows), len(entries)); note != "" {
-		b.WriteString("\n\n");b.WriteString(note)
+		b.WriteString("\n\n")
+		b.WriteString(note)
 	}
 	return s.respond(b.String())
 }
