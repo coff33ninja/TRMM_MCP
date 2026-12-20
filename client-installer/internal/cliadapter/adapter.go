@@ -11,12 +11,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/filelock"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -126,6 +129,14 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	if err := regularFile(binary); err != nil {
 		return Result{}, fmt.Errorf("server binary: %w", err)
 	}
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		return Result{}, fmt.Errorf("create client configuration directory: %w", err)
+	}
+	release, err := filelock.Acquire(configPath)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = release() }()
 	original, existed, mode, err := snapshot(configPath)
 	if err != nil {
 		return Result{}, err
@@ -139,6 +150,24 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	}
 	if inspection == "conflict" {
 		return Result{}, fmt.Errorf("%s", reason)
+	}
+	versionCtx, versionCancel := context.WithTimeout(ctx, 5*time.Second)
+	versionOutput, versionStderr, versionErr := runner.Run(versionCtx, cliPath, "--version")
+	versionCancel()
+	if versionErr != nil {
+		message := strings.TrimSpace(string(versionStderr))
+		if message == "" {
+			message = versionErr.Error()
+		}
+		return Result{}, fmt.Errorf("cannot verify %s CLI version: %s", id, message)
+	}
+	version, err := clients.ParseVersionOutput(id, versionOutput)
+	if err != nil {
+		return Result{}, err
+	}
+	if !clients.IsSupportedVersion(id, version) {
+		minimum, maximum, _ := clients.SupportedVersionRange(id)
+		return Result{}, fmt.Errorf("%s CLI version %s is outside the tested compatibility range %s..%s; refusing to modify client configuration", id, version, minimum, maximum)
 	}
 	tx := Transaction{
 		SchemaVersion: 1, ClientID: id, ConfigPath: configPath, BackupPath: backupPath,
@@ -167,6 +196,24 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("CLI made no detectable config change and transaction could not be finalized: %w", err)
 		}
 		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("client CLI reported success but did not change the expected config file; verify its configuration path (backup: %s)", backupPath)
+	}
+	if runErr != nil && (currentExists != existed || !bytes.Equal(current, original)) {
+		tx.AppliedSHA256 = hashBytes(current)
+		tx.Status = "recovery-required"
+		if writeErr := writeTransaction(tx, false); writeErr != nil {
+			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status}, fmt.Errorf("CLI failed after changing the config and transaction finalization failed; preserve backup %s: %v", backupPath, writeErr)
+		}
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("CLI failed after the config changed; automatic undo is disabled to protect possible concurrent edits (backup: %s)", backupPath)
+	}
+	if runErr == nil {
+		if err := verifyOnlyRegistrationChanged(id, original, existed, current, currentExists, name); err != nil {
+			tx.AppliedSHA256 = hashBytes(current)
+			tx.Status = "recovery-required"
+			if writeErr := writeTransaction(tx, false); writeErr != nil {
+				return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status}, fmt.Errorf("CLI changed unrelated configuration and transaction finalization failed; preserve recovery backup %s: %v", backupPath, writeErr)
+			}
+			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("client CLI changed unrelated configuration during apply; refusing to claim a clean transaction and retaining backup %s: %w", backupPath, err)
+		}
 	}
 	sum := sha256.Sum256(current)
 	tx.AppliedSHA256 = hex.EncodeToString(sum[:])
@@ -212,9 +259,14 @@ func Undo(backupPath string) (Result, error) {
 		return Result{}, fmt.Errorf("invalid CLI transaction backup: %w", err)
 	}
 	if tx.SchemaVersion != 1 || !Supported(tx.ClientID) || !filepath.IsAbs(tx.ConfigPath) ||
-		!samePath(tx.BackupPath, backupPath) || len(tx.AppliedSHA256) != 64 || tx.Status == "prepared" {
+		!samePath(tx.BackupPath, backupPath) || len(tx.AppliedSHA256) != 64 || tx.Status == "prepared" || tx.Status == "recovery-required" {
 		return Result{}, fmt.Errorf("unsupported, incomplete or invalid CLI transaction backup")
 	}
+	release, err := filelock.Acquire(tx.ConfigPath)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = release() }()
 	current, exists, _, err := snapshot(tx.ConfigPath)
 	if err != nil {
 		return Result{}, err
@@ -237,11 +289,22 @@ func Undo(backupPath string) (Result, error) {
 		if mode == 0 {
 			mode = 0o600
 		}
-		if err := atomicReplace(tx.ConfigPath, original, mode); err != nil {
+		if err := atomicReplaceChecked(tx.ConfigPath, original, mode, func() error {
+			latest, exists, _, err := snapshot(tx.ConfigPath)
+			if err != nil {
+				return err
+			}
+			if !exists || !bytes.Equal(latest, current) {
+				return fmt.Errorf("configuration changed immediately before rollback")
+			}
+			return nil
+		}); err != nil {
 			return Result{}, err
 		}
-	} else if err := os.Remove(tx.ConfigPath); err != nil {
+	} else if err := removeIfUnchanged(tx.ConfigPath, current); err != nil {
 		return Result{}, err
+	} else if err := syncDirectory(filepath.Dir(tx.ConfigPath)); err != nil {
+		return Result{}, fmt.Errorf("sync configuration directory after undo: %w", err)
 	}
 	return Result{ClientID: tx.ClientID, ConfigPath: tx.ConfigPath, BackupPath: backupPath, Status: "undone", SHA256: tx.AppliedSHA256}, nil
 }
@@ -270,7 +333,10 @@ func writeTransaction(tx Transaction, exclusive bool) error {
 			_ = os.Remove(tx.BackupPath)
 			return err
 		}
-		return f.Close()
+		if err := f.Close(); err != nil {
+			return err
+		}
+		return syncDirectory(filepath.Dir(tx.BackupPath))
 	}
 	return atomicReplace(tx.BackupPath, data, 0o600)
 }
@@ -353,6 +419,78 @@ func InspectWithEnv(id, path, name, binary string, args []string, env map[string
 	return "conflict", "server name exists in Codex with a different command, arguments or environment; refusing to overwrite", nil
 }
 
+func verifyOnlyRegistrationChanged(id string, before []byte, beforeExists bool, after []byte, afterExists bool, name string) error {
+	if !afterExists {
+		return fmt.Errorf("expected configuration file is missing after CLI apply")
+	}
+	strip := func(data []byte, exists bool) (any, error) {
+		if !exists {
+			if id == "claude-code" {
+				return map[string]json.RawMessage{}, nil
+			}
+			return map[string]any{}, nil
+		}
+		if id == "claude-code" {
+			root := map[string]json.RawMessage{}
+			if err := json.Unmarshal(data, &root); err != nil {
+				return nil, fmt.Errorf("parse Claude config: %w", err)
+			}
+			if !beforeExists {
+				// Claude Code initializes these profile metadata fields on the first
+				// user-scope registration. They are client bootstrap state, not
+				// unrelated concurrent edits; the version gate pins this contract.
+				for _, key := range []string{"firstStartTime", "firstStartVersion", "machineID", "opusProMigrationComplete", "seenNotifications", "hasResetAutoModeOptInForDefaultOffer", "migrationVersion", "userID"} {
+					delete(root, key)
+				}
+			}
+			if raw, ok := root["mcpServers"]; ok {
+				servers := map[string]json.RawMessage{}
+				if err := json.Unmarshal(raw, &servers); err != nil {
+					return nil, fmt.Errorf("parse Claude MCP registrations: %w", err)
+				}
+				delete(servers, name)
+				if len(servers) == 0 {
+					delete(root, "mcpServers")
+				} else {
+					encoded, err := json.Marshal(servers)
+					if err != nil {
+						return nil, err
+					}
+					root["mcpServers"] = encoded
+				}
+			}
+			return root, nil
+		}
+		root := map[string]any{}
+		if err := toml.Unmarshal(data, &root); err != nil {
+			return nil, fmt.Errorf("parse Codex config: %w", err)
+		}
+		if raw, ok := root["mcp_servers"]; ok {
+			servers, ok := raw.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("Codex mcp_servers is not a TOML table")
+			}
+			delete(servers, name)
+			if len(servers) == 0 {
+				delete(root, "mcp_servers")
+			}
+		}
+		return root, nil
+	}
+	beforeOther, err := strip(before, beforeExists)
+	if err != nil {
+		return err
+	}
+	afterOther, err := strip(after, afterExists)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(beforeOther, afterOther) {
+		return fmt.Errorf("configuration outside the named MCP registration differs from the pre-apply snapshot")
+	}
+	return nil
+}
+
 func equalStringMap(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
@@ -420,6 +558,10 @@ func regularFile(path string) error {
 }
 
 func atomicReplace(path string, data []byte, mode os.FileMode) error {
+	return atomicReplaceChecked(path, data, mode, nil)
+}
+
+func atomicReplaceChecked(path string, data []byte, mode os.FileMode, verify func() error) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".trmm-mcp-*.tmp")
 	if err != nil {
 		return err
@@ -441,7 +583,26 @@ func atomicReplace(path string, data []byte, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return replaceFile(tmp, path)
+	if verify != nil {
+		if err := verify(); err != nil {
+			return fmt.Errorf("target changed before atomic replacement: %w", err)
+		}
+	}
+	if err := replaceFile(tmp, path); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(path))
+}
+
+func removeIfUnchanged(path string, expected []byte) error {
+	latest, exists, _, err := snapshot(path)
+	if err != nil {
+		return err
+	}
+	if !exists || !bytes.Equal(latest, expected) {
+		return fmt.Errorf("configuration changed immediately before rollback")
+	}
+	return os.Remove(path)
 }
 
 func samePath(a, b string) bool {

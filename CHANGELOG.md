@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added cross-process installer locking and displaced-version verification for file-adapter replacement: Windows uses `ReplaceFileW` backups and Linux uses `renameat2(RENAME_EXCHANGE)`; unexpected concurrent versions are retained as conflict files instead of being discarded. New-file creation is no-replace. CLI adapters still use native client commands with post-change semantic checks; non-Linux Unix retains a documented optimistic fallback.
+- Added tested CLI version gates and opt-in disposable-profile apply/undo integration tests for Claude Code and Codex CLI; unverified versions remain detection-only.
 - Added regression coverage for HTTP server lifecycle and shutdown behavior, HTTPS configuration policy, non-2xx Tactical API responses, unavailable inventory reporting, request concurrency limits, exact mutation targets and per-call write confirmation.
 - Hardened opt-in live command tests to require an explicit full agent ID and run only the safe hostname command by default; library-script execution requires a separately supplied script name.
 - Documented the per-call MCP write-confirmation design in ADR-001 and clarified the AI-facing permission, target-selection, script execution and release guidance.

@@ -24,7 +24,7 @@ trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe"
 trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --json
 ~~~
 
-Detection never launches AI applications. It checks documented executable/configuration locations and honours `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. It does not yet probe client versions automatically.
+Detection does not open AI client UIs or change configuration. For Claude Code and Codex CLI it invokes only the executable's `--version` command, reports the detected version and compatibility status, and honours `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Apply repeats the version check immediately before invoking the client CLI. Versions outside the tested range remain detection/plan-only.
 
 ## Permission choice for integrated mode
 
@@ -56,7 +56,7 @@ This preflight is important: Codex CLI currently accepts a repeated server name 
 
 The transaction stores the exact pre-change configuration bytes and original file mode in a user-private backup (0600 on POSIX; on Windows it inherits the parent directory ACL, so use a private location such as `%LOCALAPPDATA%`). Undo restores the exact original bytes only if the current configuration still matches the post-apply SHA-256. It refuses to overwrite later user edits. If the CLI reports success without changing the expected config file, the operation is treated as a failure and the recovery backup is retained.
 
-CLI adapters modify their configuration through the client's own supported CLI; JSON file adapters use a same-directory temporary file and atomic replacement. No API keys, tokens or passwords are copied into MCP registrations. The Tactical API key remains in the protected core config file.
+CLI adapters modify their configuration through the client's own supported CLI; JSON file adapters use a same-directory temporary file and atomic replacement. Transactions for the same target are serialized with a persistent `.trmm-mcp.lock` sidecar (OS file locking). For existing file-adapter targets, Windows uses `ReplaceFileW` with a displaced-file backup and Linux uses `renameat2(RENAME_EXCHANGE)`; both verify the exact bytes displaced at replacement time and retain unexpected versions as conflict files. New-file creation uses no-replace semantics. Linux filesystems without the required rename flags fail closed. CLI adapters still write to live profiles and only perform semantic post-checks; non-Linux Unix retains an optimistic check/rename fallback. The locks coordinate installer instances, not arbitrary editors or client processes. Already-open writers and memory-mapped views remain outside the guarantee. Undo always refuses to overwrite a later SHA-256 mismatch. Windows replacement preserves the replaced file's DACL. Unix backup creation, replacement and removal sync the containing directory. No API keys, tokens or passwords are copied into MCP registrations. The Tactical API key remains in the protected core config file.
 
 ## Current detection targets
 
@@ -68,4 +68,14 @@ CLI adapters modify their configuration through the client's own supported CLI; 
 - Cursor
 - Windsurf
 
-Support is adapter- and version-specific. OpenCode and VS Code remain preview-only until their conflict detection, safe apply/undo behaviour and disposable-profile integration tests are complete. Unknown clients and formats remain detection-only.
+Support is adapter- and version-specific. The currently tested CLI compatibility ranges are exact point ranges: Claude Code `2.1.332` and Codex CLI `0.146.1`. The ranges are intentionally narrow until another version passes the disposable-profile tests. Unknown or unverified versions remain detection-only. OpenCode and VS Code remain preview-only until their conflict detection, safe apply/undo behaviour and disposable-profile integration tests are complete.
+
+To run the real-client tests against isolated temporary profiles on Windows:
+
+~~~powershell
+$env:TRMM_TEST_CLAUDE_PATH = (Get-Command claude).Source
+$env:TRMM_TEST_CODEX_PATH = (Get-Command codex).Source
+go test ./internal/cliadapter -run TestRealCLIApplyUndoInDisposableProfiles -count=1 -v
+~~~
+
+The tests set `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to temporary directories, apply a unique registration, inspect it through the adapter, and undo it. They do not touch the user's normal client profiles.

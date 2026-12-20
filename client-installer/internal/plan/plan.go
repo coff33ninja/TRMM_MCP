@@ -128,6 +128,15 @@ func Build(req Request) (Report, error) {
 		item.Action = "would-register"
 		switch client.ID {
 		case "claude-code", "codex-cli":
+			if client.VersionStatus != "" && client.VersionStatus != "supported" {
+				item.Action = "detection-only"
+				item.ConflictCheck = "not-run"
+				item.Notes = append(item.Notes, client.Notes...)
+				break
+			}
+			if client.Version != "" {
+				item.Notes = append(item.Notes, "Detected tested CLI version "+client.Version+".")
+			}
 			if !hasCLI(&item, client.Executable) {
 				break
 			}

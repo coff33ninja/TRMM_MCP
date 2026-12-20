@@ -268,3 +268,34 @@ The Tactical/MCP follow-ups for per-call write confirmation, exact mutation targ
 Findings 7-11 (installer transaction race, Windows path case handling, Unix directory fsync, Windows custom DACL preservation, and real-client/version-gate coverage) remain **INCOMPLETE**. Findings 12-14 (reviewer-gated stable release approval, serialized publication, and immutable third-party Action references) remain **INCOMPLETE**. Authorized live Tactical API compatibility testing and fresh independent multi-client validation also remain **INCOMPLETE**. The handbook is still a curated subset rather than full upstream API parity.
 
 Local validation on KUSANAGI for this staged revision: root `go test -count=1 ./...` **PASS** and root `go vet ./...` **PASS**. These local results do not substitute for GitHub CI, Linux race testing, native Windows/macOS jobs, vulnerability scanning, or a live Tactical API test. No stable-release approval is implied.
+
+
+### 2026-12-20: Installer findings 7-11 remediation
+
+The installer now serializes cooperating transactions with OS file locks,
+re-checks file-adapter snapshots and uses displaced-version verification for
+atomic replacement. Windows uses `ReplaceFileW` with a backup of the exact
+file displaced at replacement time; Linux uses `renameat2(RENAME_EXCHANGE)`
+and inspects the displaced inode. If the displaced bytes differ from the
+original snapshot, the installer retains a conflict copy and returns an error.
+Creation of a previously absent file uses no-replace semantics. CLI adapters
+still invoke native client commands against live profiles and perform semantic
+post-checks; non-Linux Unix retains an optimistic check/rename fallback.
+Finding 7 remains **PARTIAL** pending staged CLI invocation and native Linux CI.
+
+Finding 8 is **COMPLETE**: Windows transaction paths compare case-insensitively
+and a native Windows undo regression test covers alternate casing. Finding 9
+is **IMPLEMENTED; CI VALIDATION PENDING**: Unix backup creation, replacement
+and removal sync the containing directory. Finding 10 is **COMPLETE**: both
+Windows replacement paths preserve the existing target DACL and fail closed;
+native tests verified a custom ACE survives replacement. Finding 11 is
+**COMPLETE FOR THE TESTED VERSIONS**: Claude Code `2.1.332` and Codex CLI
+`0.146.1` passed real executable apply/inspect/undo tests in disposable profiles.
+Other versions remain detection-only until independently tested.
+
+KUSANAGI Windows amd64 installer-module `go test -count=1 ./...` passed,
+including the opt-in real-client tests. Linux amd64 test binaries for the
+configedit, cliadapter and filelock packages cross-compiled successfully.
+Native Linux directory-fsync execution and root-module CI for this uncommitted
+batch remain pending. Findings 12-14 remain
+open; no stable-release approval is implied.

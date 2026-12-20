@@ -286,3 +286,17 @@ func TestIntegratedPlanDefaultsToReadOnlyAndStandaloneRejectsPermission(t *testi
 		t.Fatal("standalone must reject Tactical permission setting")
 	}
 }
+
+func TestBuildPlanKeepsUnverifiedCLIAtDetectionOnly(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "trmm-mcp")
+	if err := os.WriteFile(binary, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Build(Request{BinaryPath: binary, Clients: []clients.Client{{ID: "codex-cli", Name: "Codex CLI", Detected: true, SupportLevel: "cli-managed", Executable: "/usr/bin/codex", Version: "0.147.0", VersionStatus: "unsupported", Notes: []string{"outside tested range"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Plans) != 1 || report.Plans[0].Action != "detection-only" || report.Plans[0].ConflictCheck != "not-run" {
+		t.Fatalf("unverified CLI received an apply plan: %#v", report.Plans)
+	}
+}

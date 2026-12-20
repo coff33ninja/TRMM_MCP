@@ -3,10 +3,11 @@ package clients
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestDetectCLIClientsWithoutLaunchingThem(t *testing.T) {
+func TestDetectCLIClientsAndProbeSupportedVersions(t *testing.T) {
 	home := t.TempDir()
 	calls := map[string]string{
 		"claude":   filepath.Join(home, "bin", "claude.exe"),
@@ -15,6 +16,7 @@ func TestDetectCLIClientsWithoutLaunchingThem(t *testing.T) {
 		"code":     filepath.Join(home, "bin", "code.cmd"),
 	}
 	lookups := 0
+	probes := 0
 	d := Detector{
 		GOOS:    "windows",
 		HomeDir: home,
@@ -27,10 +29,20 @@ func TestDetectCLIClientsWithoutLaunchingThem(t *testing.T) {
 			return "", os.ErrNotExist
 		},
 		Exists: func(string) bool { return false },
+		VersionProbe: func(path string) (string, error) {
+			probes++
+			if strings.Contains(path, "claude") {
+				return "2.1.332", nil
+			}
+			return "0.146.1", nil
+		},
 	}
 	got := d.DetectAll()
 	if lookups != 4 {
 		t.Fatalf("expected four PATH lookups, got %d", lookups)
+	}
+	if probes != 2 {
+		t.Fatalf("expected two CLI version probes, got %d", probes)
 	}
 	for _, id := range []string{"claude-code", "codex-cli", "opencode", "vscode-copilot"} {
 		client := findClient(t, got, id)
@@ -40,6 +52,12 @@ func TestDetectCLIClientsWithoutLaunchingThem(t *testing.T) {
 	}
 	if findClient(t, got, "claude-desktop").Detected {
 		t.Fatal("Claude Desktop must not be inferred from the Claude Code CLI")
+	}
+	if client := findClient(t, got, "claude-code"); client.Version != "2.1.332" || client.VersionStatus != "supported" {
+		t.Fatalf("Claude Code version was not reported as supported: %#v", client)
+	}
+	if client := findClient(t, got, "codex-cli"); client.Version != "0.146.1" || client.VersionStatus != "supported" {
+		t.Fatalf("Codex version was not reported as supported: %#v", client)
 	}
 }
 

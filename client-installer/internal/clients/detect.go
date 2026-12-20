@@ -1,10 +1,12 @@
 package clients
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 type Client struct {
@@ -17,6 +19,8 @@ type Client struct {
 	ExistingConfigPaths []string `json:"existing_config_paths,omitempty"`
 	DetectedBy          []string `json:"detected_by,omitempty"`
 	Notes               []string `json:"notes,omitempty"`
+	Version             string   `json:"version,omitempty"`
+	VersionStatus       string   `json:"version_status,omitempty"`
 }
 
 type Detector struct {
@@ -29,6 +33,7 @@ type Detector struct {
 	ClaudeConfigDir string
 	LookPath        func(string) (string, error)
 	Exists          func(string) bool
+	VersionProbe    func(string) (string, error)
 }
 
 func NewDetector() Detector {
@@ -46,6 +51,7 @@ func NewDetector() Detector {
 			info, err := os.Stat(path)
 			return err == nil && !info.IsDir()
 		},
+		VersionProbe: probeCLI,
 	}
 }
 
@@ -159,6 +165,25 @@ func (d Detector) DetectAll() []Client {
 			}
 		}
 		clients[i].Detected = len(clients[i].DetectedBy) > 0
+		if clients[i].Detected && clients[i].Executable != "" && (clients[i].ID == "claude-code" || clients[i].ID == "codex-cli") {
+			probe := d.VersionProbe
+			if probe == nil {
+				probe = probeCLI
+			}
+			version, err := probe(clients[i].Executable)
+			if err != nil {
+				clients[i].VersionStatus = "unavailable"
+				clients[i].Notes = append(clients[i].Notes, "CLI version could not be verified; apply is disabled until the version is known.")
+			} else {
+				clients[i].Version = version
+				if IsSupportedVersion(clients[i].ID, version) {
+					clients[i].VersionStatus = "supported"
+				} else {
+					clients[i].VersionStatus = "unsupported"
+					clients[i].Notes = append(clients[i].Notes, "This CLI version is outside the tested compatibility range; apply is disabled.")
+				}
+			}
+		}
 		if !clients[i].Detected {
 			clients[i].Notes = append(clients[i].Notes, "No supported executable or configuration file was found in the documented locations.")
 		}
@@ -223,4 +248,15 @@ func (d Detector) findDesktopApp(id string) string {
 		}
 	}
 	return ""
+}
+
+func probeCLI(path string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		return "", err
+	}
+	return ParseVersionOutput("", output)
+
 }

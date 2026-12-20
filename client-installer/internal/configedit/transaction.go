@@ -9,7 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
+
+	"github.com/coff33ninja/trmm-mcp/client-installer/internal/filelock"
 )
 
 type Transaction struct {
@@ -53,6 +57,14 @@ func ApplyWithEnv(path, backupPath, name, command string, args []string, env map
 	if !filepath.IsAbs(command) {
 		return ApplyResult{}, fmt.Errorf("server executable path must be absolute")
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return ApplyResult{}, fmt.Errorf("create client configuration directory: %w", err)
+	}
+	release, err := filelock.Acquire(path)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	defer func() { _ = release() }()
 	inspection := InspectWithEnv(path, name, command, args, env)
 	if inspection.Status == "already-managed" {
 		return ApplyResult{ConfigPath: filepath.Clean(path), Status: "already-managed"}, nil
@@ -154,9 +166,8 @@ func ApplyWithEnv(path, backupPath, name, command string, args []string, env map
 		_ = os.Remove(backupPath)
 		return ApplyResult{}, fmt.Errorf("configuration changed during apply: %w", err)
 	}
-	if err := atomicReplace(path, updated, mode); err != nil {
-		_ = os.Remove(backupPath)
-		return ApplyResult{}, fmt.Errorf("write client configuration: %w", err)
+	if err := atomicReplaceSnapshot(path, updated, mode, exists, original); err != nil {
+		return ApplyResult{}, fmt.Errorf("write client configuration with displaced-version verification: %w", err)
 	}
 	return ApplyResult{ConfigPath: path, BackupPath: backupPath, SHA256: tx.AppliedSHA256, Status: "applied"}, nil
 }
@@ -170,9 +181,14 @@ func Undo(backupPath string) (ApplyResult, error) {
 	if err := json.Unmarshal(data, &tx); err != nil {
 		return ApplyResult{}, fmt.Errorf("invalid transaction backup: %w", err)
 	}
-	if tx.SchemaVersion != 1 || !filepath.IsAbs(tx.ConfigPath) || tx.BackupPath != filepath.Clean(backupPath) || len(tx.AppliedSHA256) != 64 {
+	if tx.SchemaVersion != 1 || !filepath.IsAbs(tx.ConfigPath) || !samePath(tx.BackupPath, backupPath) || len(tx.AppliedSHA256) != 64 {
 		return ApplyResult{}, fmt.Errorf("unsupported or invalid transaction backup")
 	}
+	release, err := filelock.Acquire(tx.ConfigPath)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	defer func() { _ = release() }()
 	current, err := os.ReadFile(tx.ConfigPath)
 	if err != nil {
 		return ApplyResult{}, fmt.Errorf("read current config before undo: %w", err)
@@ -190,12 +206,18 @@ func Undo(backupPath string) (ApplyResult, error) {
 		if mode == 0 {
 			mode = 0o600
 		}
-		if err := atomicReplace(tx.ConfigPath, original, mode); err != nil {
+		if err := atomicReplaceSnapshot(tx.ConfigPath, original, mode, true, current); err != nil {
 			return ApplyResult{}, err
 		}
 	} else {
+		if err := verifyUnchanged(tx.ConfigPath, true, current); err != nil {
+			return ApplyResult{}, fmt.Errorf("configuration changed immediately before undo: %w", err)
+		}
 		if err := os.Remove(tx.ConfigPath); err != nil {
 			return ApplyResult{}, err
+		}
+		if err := syncDirectory(filepath.Dir(tx.ConfigPath)); err != nil {
+			return ApplyResult{}, fmt.Errorf("sync configuration directory after undo: %w", err)
 		}
 	}
 	return ApplyResult{ConfigPath: tx.ConfigPath, BackupPath: filepath.Clean(backupPath), SHA256: tx.AppliedSHA256, Status: "undone"}, nil
@@ -216,10 +238,69 @@ func writeExclusive(path string, data []byte, mode os.FileMode) error {
 		_ = os.Remove(path)
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(path))
+}
+
+func readDisplacedRegular(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("displaced configuration is not a regular non-symlink file")
+	}
+	return os.ReadFile(path)
+}
+
+func atomicReplaceSnapshot(path string, data []byte, mode os.FileMode, expectedExists bool, expected []byte) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".trmm-mcp-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	preserveTemp := false
+	defer func() {
+		if !preserveTemp {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := f.Chmod(mode.Perm()); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	conflictPath, err := replaceFileCAS(tmp, path, expectedExists, expected)
+	if conflictPath == tmp {
+		preserveTemp = true
+	}
+	if err != nil {
+		if syncErr := syncDirectory(dir); syncErr != nil {
+			return fmt.Errorf("%w; additionally failed to sync the configuration directory: %v", err, syncErr)
+		}
+		return err
+	}
+	return syncDirectory(dir)
 }
 
 func atomicReplace(path string, data []byte, mode os.FileMode) error {
+	return atomicReplaceChecked(path, data, mode, nil)
+}
+
+func atomicReplaceChecked(path string, data []byte, mode os.FileMode, verify func() error) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".trmm-mcp-*.tmp")
 	if err != nil {
@@ -242,10 +323,24 @@ func atomicReplace(path string, data []byte, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return replaceFile(tmp, path)
+	if verify != nil {
+		if err := verify(); err != nil {
+			return fmt.Errorf("target changed before atomic replacement: %w", err)
+		}
+	}
+	if err := replaceFile(tmp, path); err != nil {
+		return err
+	}
+	return syncDirectory(dir)
 }
 
-func samePath(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
 
 func verifyUnchanged(path string, existed bool, original []byte) error {
 	info, err := os.Lstat(path)

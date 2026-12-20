@@ -65,7 +65,7 @@ func detect(args []string) {
 		SchemaVersion: 1,
 		Mode:          "read-only",
 		Clients:       clients.NewDetector().DetectAll(),
-		Notice:        "Detection is read-only. No client was launched and no configuration was changed.",
+		Notice:        "Detection is read-only. Claude Code and Codex are queried only with --version; no client UI is opened and no configuration is changed.",
 	}
 	if *jsonOutput {
 		enc := json.NewEncoder(os.Stdout)
@@ -89,6 +89,11 @@ func detect(args []string) {
 		}
 		if client.Executable != "" {
 			fmt.Printf("  executable: %s\n", client.Executable)
+		}
+		if client.Version != "" {
+			fmt.Printf("  version: %s (%s)\n", client.Version, client.VersionStatus)
+		} else if client.VersionStatus != "" {
+			fmt.Printf("  version: %s\n", client.VersionStatus)
 		}
 		for _, note := range client.Notes {
 			fmt.Printf("  note: %s\n", note)

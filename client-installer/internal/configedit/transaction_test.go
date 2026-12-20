@@ -212,3 +212,24 @@ func TestApplyWithEnvWritesExplicitPermissionAndUndoRestores(t *testing.T) {
 		t.Fatalf("undo should remove newly created config, stat err=%v", err)
 	}
 }
+
+func TestAtomicReplaceCheckedPreservesLastMomentConcurrentEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	original := []byte(`{"mcpServers":{}}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := atomicReplaceChecked(path, []byte(`{"mcpServers":{"trmm-mcp":{}}}`), 0o600, func() error {
+		if err := os.WriteFile(path, []byte(`{"external":true}`), 0o600); err != nil {
+			return err
+		}
+		return verifyUnchanged(path, true, original)
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed before atomic replacement") {
+		t.Fatalf("expected final concurrency check failure, got %v", err)
+	}
+	current, readErr := os.ReadFile(path)
+	if readErr != nil || string(current) != `{"external":true}` {
+		t.Fatalf("concurrent edit was overwritten: %s err=%v", current, readErr)
+	}
+}

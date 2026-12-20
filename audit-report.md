@@ -227,3 +227,30 @@ This section evaluates the staged remediation against the findings above. The or
 - No live Tactical API mutation or live write operation was performed.
 
 **Overall audit status: PARTIALLY COMPLETE.** Findings 1-6 and 15, plus the three listed Tactical/MCP follow-ups, are closed by source changes and local tests. Findings 7-14 and the outstanding live/client validations remain open. This is not a stable-release approval.
+
+
+## Remediation status update (2026-12-20, installer findings 7-11)
+
+This addendum supersedes the earlier 2026-12-20 status that listed findings
+7-11 as incomplete. It records the current code and validation evidence; it
+does not imply that findings 12-14 or the overall stable-release audit are
+complete.
+
+| Finding | Status | Evidence and remaining boundary |
+|---|---|---|
+| 7. Installer transaction race | **PARTIAL; FILE-ADAPTER CAS HARDENED ON WINDOWS/Linux** | Installer instances serialize through OS locks. For existing file-adapter targets, Windows now uses `ReplaceFileW` with a displaced-file backup and verifies the exact displaced bytes; Linux uses `renameat2(RENAME_EXCHANGE)` and verifies the displaced inode. A mismatch is retained as a conflict file and returned as an error instead of silently discarded. New-file creation uses no-replace semantics. This closes the destructive check-to-rename gap for supported local filesystems, subject to documented open-handle/memory-mapped and filesystem limitations. CLI adapters still invoke native client commands against the live config and only perform post-change semantic checks; non-Linux Unix retains an optimistic check/rename fallback. Finding 7 therefore remains partial pending staged CLI invocation and native Linux CI coverage. |
+| 8. Windows path case handling | **COMPLETE** | File-adapter transaction backup paths now use case-insensitive Windows path comparison. A Windows regression test applies and undoes using differently cased backup paths. |
+| 9. Unix directory fsync | **IMPLEMENTED; CI VALIDATION PENDING** | Unix adapters sync the containing directory after transaction-backup creation, atomic replacement and removal. File contents are synced before rename. The local KUSANAGI host is Windows, so native Unix runtime validation is delegated to the next Linux CI run. |
+| 10. Windows custom DACL preservation | **COMPLETE** | Both file-adapter replacement and CLI-adapter undo copy the existing target DACL to the temporary file before replacement and fail closed on preservation errors. Native Windows tests applied a custom account ACE with `icacls` and verified it remained after replacement. |
+| 11. CLI version gates and real-client coverage | **COMPLETE FOR THE TESTED VERSIONS** | Detection reports Claude Code and Codex CLI versions using only `--version`; apply repeats the check and refuses unknown/unverified versions. Exact tested ranges are Claude Code `2.1.332` and Codex CLI `0.146.1`. Opt-in tests used each real executable with isolated `CLAUDE_CONFIG_DIR`/`CODEX_HOME` temporary profiles, then applied, inspected and undid the registration successfully. Future versions remain detection-only until separately tested. |
+
+Installer-module validation on KUSANAGI (Windows amd64): `go test -count=1 ./...`
+**PASS**, including the opt-in real Claude Code and Codex CLI disposable-profile
+tests and native Windows path/DACL tests. Linux amd64 test binaries for the configedit, cliadapter and filelock packages
+cross-compiled successfully. Native Unix directory-fsync execution and the
+root-module CI pipeline have not yet validated this uncommitted batch.
+
+Finding 7 remains partial: file-adapter replacement now preserves and verifies the displaced version on Windows/Linux, but CLI adapters still modify live profiles through native client commands and non-Linux Unix uses a check/rename fallback.
+Findings 8, 10 and the currently tested scope of 11 are complete; finding 9 is
+implemented pending Linux CI execution. Findings 12-14 remain incomplete.
+Overall stable-release readiness remains **NOT APPROVED**.

@@ -61,6 +61,29 @@ is settled.
    unrelated JSON entries and file permissions. JSON formatting may be
    normalized on apply; comments/JSONC are not supported by these adapters.
    Undo must restore the exact original bytes and encoding.
+
+Installer transactions targeting the same configuration use a persistent
+`.trmm-mcp.lock` sidecar with OS-level file locking (`flock` on Unix and
+`LockFileEx` on Windows). For file-adapter replacement of an existing target,
+Windows uses `ReplaceFileW` with a displaced-file backup and verifies the exact
+bytes displaced at the atomic replacement point. Linux uses
+`renameat2(RENAME_EXCHANGE)` and verifies the displaced inode. If the displaced
+version differs from the original snapshot, it is retained as a conflict file
+and the operation returns an error rather than silently discarding that
+version. Creation of a previously absent target uses no-replace semantics.
+The Linux operation requires filesystem support for `RENAME_EXCHANGE` and
+`RENAME_NOREPLACE`; unsupported filesystems fail closed.
+
+These primitives preserve the version present at the replacement point, but
+they cannot stop a process that already holds a writable handle from continuing
+to modify the displaced inode, or prevent writes through memory-mapped views.
+CLI adapters still invoke native client commands against live profiles and
+perform semantic post-checks; they do not yet have the same displaced-version
+transaction. Non-Linux Unix retains an optimistic check/rename fallback.
+Installer sidecar locks coordinate this installer, not arbitrary editors or
+client processes. Undo remains SHA-256 guarded. Unix writes sync the containing
+directory after backup creation, replacement and removal. Windows
+`ReplaceFileW` preserves the replaced file's DACL and related attributes.
 8. **No secrets:** never copy API keys, tokens or passwords into client
    configuration. Use environment-variable references only where a client
    explicitly supports them. The Tactical API key remains in the protected
@@ -76,7 +99,7 @@ Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspecti
 
 Implemented commands:
 
-- `trmm-mcp-setup detect [--json]`: list detected clients, executable paths, configuration locations and support level. Read-only; version probing is not currently performed.
+- `trmm-mcp-setup detect [--json]`: list detected clients, executable paths, configuration locations, detected CLI versions and compatibility status. Read-only; Claude Code and Codex CLI are queried only with `--version`, no client UI is opened, and no configuration is changed.
 - `trmm-mcp-setup plan [--client ID|all] [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--json]`: print a deterministic read-only plan. Integrated plans default to read-only and include the explicit `TRMM_ALLOW_WRITE` value for each supported adapter. No API credentials or other secrets are emitted.
 - `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --permission read-only|write-enabled --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit. Interactive integrated apply asks for the permission choice when omitted; non-interactive apply requires it explicitly and defaults to no elevation.
 - `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
@@ -136,8 +159,12 @@ Each adapter must implement the same conceptual operations:
 - `Doctor()`: test file access and client-specific configuration validity.
 
 Adapters must declare supported client versions and the source of their
-configuration contract. Unsupported or unknown versions default to detection
-only until compatibility is proven.
+configuration contract. The current CLI apply gate uses exact, inclusive point
+ranges established by disposable-profile tests: Claude Code `2.1.332` and
+Codex CLI `0.146.1`. Detection reports the installed version; plans remain
+detection-only and apply fails closed when the version is unknown or outside
+its tested range. Expand a range only after the corresponding real-client test
+passes against that version.
 
 Use client CLIs where they provide a documented, stable, idempotent management
 interface. Use file adapters only where no suitable CLI exists. Do not mix both
@@ -237,6 +264,10 @@ Instead perform a three-way comparison and require human resolution.
 - A compatibility test must use the actual client CLI/config schema for each
   supported version. A successful JSON parse alone is not proof the client
   accepts the registration.
+- `go test ./internal/cliadapter -run TestRealCLIApplyUndoInDisposableProfiles`
+  runs opt-in integration tests when `TRMM_TEST_CLAUDE_PATH` and
+  `TRMM_TEST_CODEX_PATH` identify native CLI executables. The tests redirect
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to disposable temporary profiles.
 - No tests may edit the maintainer's real AI-client configuration.
 
 ## 11. Delivery phases

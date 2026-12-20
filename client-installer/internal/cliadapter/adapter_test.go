@@ -12,12 +12,19 @@ import (
 )
 
 type fakeRunner struct {
-	calls [][]string
-	run   func(executable string, args []string) error
+	calls         [][]string
+	versionOutput []byte
+	run           func(executable string, args []string) error
 }
 
 func (f *fakeRunner) Run(_ context.Context, executable string, args ...string) ([]byte, []byte, error) {
 	f.calls = append(f.calls, append([]string{executable}, args...))
+	if len(args) == 1 && args[0] == "--version" {
+		if len(f.versionOutput) > 0 {
+			return f.versionOutput, nil, nil
+		}
+		return []byte("Claude Code 2.1.332\ncodex-cli 0.146.1"), nil, nil
+	}
 	if f.run != nil {
 		if err := f.run(executable, args); err != nil {
 			return nil, []byte(err.Error()), err
@@ -76,13 +83,13 @@ func TestApplyAndUndoRestoresExactBytes(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	before, _ := os.ReadFile(config)
 	runner := &fakeRunner{run: func(_ string, _ []string) error {
-		return os.WriteFile(config, []byte("[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
+		return os.WriteFile(config, []byte("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
 	}}
 	result, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status != "applied" || len(runner.calls) != 1 {
+	if result.Status != "applied" || len(runner.calls) != 2 || runner.calls[0][1] != "--version" || runner.calls[1][1] != "mcp" {
 		t.Fatalf("unexpected apply result: %#v", result)
 	}
 	undone, err := Undo(backup)
@@ -166,7 +173,7 @@ env = { TOKEN = "secret" }
 func TestUndoRefusesPostApplyEdits(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	runner := &fakeRunner{run: func(_ string, _ []string) error {
-		return os.WriteFile(config, []byte("[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
+		return os.WriteFile(config, []byte("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
 	}}
 	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err != nil {
 		t.Fatal(err)
@@ -253,7 +260,7 @@ func TestBuildAddArgsWithPermissionForCLIAdapters(t *testing.T) {
 
 func TestCodexInspectChecksPermissionEnvironment(t *testing.T) {
 	_, binary, config, _ := fixture(t)
-	content := "[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"false\"\n"
+	content := "model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"false\"\n"
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +297,7 @@ func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
 					payload, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"trmm-mcp": entry}})
 					return os.WriteFile(config, payload, 0o600)
 				}
-				content := "[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"true\"\n"
+				content := "model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"true\"\n"
 				return os.WriteFile(config, []byte(content), 0o600)
 			}}
 			result, err := ApplyWithEnv(context.Background(), runner, id, cli, config, backup, "trmm-mcp", binary, serverArgs, env)
@@ -308,5 +315,64 @@ func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
 				t.Fatalf("undo failed: %v", err)
 			}
 		})
+	}
+}
+
+func TestApplyRejectsConcurrentUnrelatedClientEdit(t *testing.T) {
+	cli, binary, config, backup := fixture(t)
+	runner := &fakeRunner{run: func(_ string, _ []string) error {
+		content := "model = \"changed-by-client\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"
+		return os.WriteFile(config, []byte(content), 0o600)
+	}}
+	result, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
+	if err == nil || !strings.Contains(err.Error(), "unrelated configuration") {
+		t.Fatalf("expected unrelated concurrent edit refusal, result=%#v err=%v", result, err)
+	}
+	if result.Status != "recovery-required" {
+		t.Fatalf("status=%q, want recovery-required", result.Status)
+	}
+	if _, err := os.Stat(backup); err != nil {
+		t.Fatalf("recovery backup was not retained: %v", err)
+	}
+	if _, err := Undo(backup); err == nil || !strings.Contains(err.Error(), "invalid CLI transaction backup") {
+		t.Fatalf("recovery-required transaction must not auto-rollback unrelated edits: %v", err)
+	}
+	current, err := os.ReadFile(config)
+	if err != nil || !strings.Contains(string(current), "changed-by-client") {
+		t.Fatalf("concurrent edit was not preserved: %s err=%v", current, err)
+	}
+}
+
+func TestVerifyOnlyRegistrationChangedAllowsClaudeFirstRunMetadata(t *testing.T) {
+	before := []byte(nil)
+	after := []byte(`{"firstStartVersion":"2.1.332","machineID":"generated","migrationVersion":15,"userID":"generated","mcpServers":{"trmm-mcp":{"type":"stdio"}}}`)
+	if err := verifyOnlyRegistrationChanged("claude-code", before, false, after, true, "trmm-mcp"); err != nil {
+		t.Fatalf("expected documented first-run metadata to be allowed: %v", err)
+	}
+	withUnexpected := []byte(`{"firstStartVersion":"2.1.332","unexpected":"concurrent edit","mcpServers":{"trmm-mcp":{"type":"stdio"}}}`)
+	if err := verifyOnlyRegistrationChanged("claude-code", before, false, withUnexpected, true, "trmm-mcp"); err == nil {
+		t.Fatal("unexpected extra field should be treated as an unrelated concurrent change")
+	}
+}
+
+func TestApplyRefusesUnverifiedCLIVersionBeforeWriting(t *testing.T) {
+	cli, binary, config, backup := fixture(t)
+	original, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{versionOutput: []byte("codex-cli 0.147.0")}
+	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err == nil || !strings.Contains(err.Error(), "outside the tested compatibility range") {
+		t.Fatalf("expected unsupported-version refusal, got %v", err)
+	}
+	if len(runner.calls) != 1 || runner.calls[0][1] != "--version" {
+		t.Fatalf("unexpected CLI calls: %#v", runner.calls)
+	}
+	current, err := os.ReadFile(config)
+	if err != nil || !reflect.DeepEqual(current, original) {
+		t.Fatalf("config changed for unsupported CLI version: %s err=%v", current, err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("unsupported version must not create transaction backup: %v", err)
 	}
 }
