@@ -94,8 +94,8 @@ func (s *Server) registerActionTools(srv *mcp.Server) {
 		false, false, s.toolCancelPendingAction)
 }
 
-func (s *Server) toolRunCommand(ctx context.Context, _ *mcp.CallToolRequest, in runCommandInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolRunCommand(ctx context.Context, req *mcp.CallToolRequest, in runCommandInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -129,6 +129,16 @@ func (s *Server) toolRunCommand(ctx context.Context, _ *mcp.CallToolRequest, in 
 		"timeout":      timeout,
 		"run_as_user":  in.RunAsUser,
 	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf(
+		"Run command on %s\nShell: %s\nTimeout: %d seconds\nRun as logged-in user: %t\nCommand:\n%s",
+		ref.label(), shell, timeout, in.RunAsUser, in.Command,
+	))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout+60)*time.Second)
 	defer cancel()
 
@@ -140,8 +150,8 @@ func (s *Server) toolRunCommand(ctx context.Context, _ *mcp.CallToolRequest, in 
 	return s.respond(fmt.Sprintf("Command on %s (shell %s, timeout %ds)\n\n%s", ref.label(), shell, timeout, s.commandOutput(raw)))
 }
 
-func (s *Server) toolRunScript(ctx context.Context, _ *mcp.CallToolRequest, in runScriptInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolRunScript(ctx context.Context, req *mcp.CallToolRequest, in runScriptInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -189,6 +199,21 @@ func (s *Server) toolRunScript(ctx context.Context, _ *mcp.CallToolRequest, in r
 		"env_vars":    envVars,
 		"timeout":     timeout,
 	}
+	envNames := make([]string, 0, len(envVars))
+	for _, entry := range envVars {
+		name, _, _ := strings.Cut(entry, "=")
+		envNames = append(envNames, name)
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf(
+		"Run script %q (id %d) on %s\nTimeout: %d seconds\nWait for output: %t\nRun as logged-in user: %t\nArguments: %q\nEnvironment variable names (values omitted): %s",
+		script.Name, script.ID, ref.label(), timeout, wait, in.RunAsUser, args, strings.Join(envNames, ", "),
+	))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 
@@ -206,10 +231,17 @@ func (s *Server) toolRunScript(ctx context.Context, _ *mcp.CallToolRequest, in r
 	return s.respond(header + "\n\n" + s.commandOutput(raw))
 }
 
-func (s *Server) toolRunChecks(ctx context.Context, _ *mcp.CallToolRequest, in runChecksInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolRunChecks(ctx context.Context, req *mcp.CallToolRequest, in runChecksInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Run all assigned checks now on %s.", ref.label()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/checks/%s/run/", url.PathEscape(ref.ID)), map[string]any{})
 	if err != nil {
@@ -218,17 +250,26 @@ func (s *Server) toolRunChecks(ctx context.Context, _ *mcp.CallToolRequest, in r
 	return s.respond(s.responseText(raw))
 }
 
-func (s *Server) toolRunTask(ctx context.Context, _ *mcp.CallToolRequest, in runTaskInput) (*mcp.CallToolResult, any, error) {
+func (s *Server) toolRunTask(ctx context.Context, req *mcp.CallToolRequest, in runTaskInput) (*mcp.CallToolResult, any, error) {
 	if in.TaskID <= 0 {
 		return nil, nil, fmt.Errorf("task_id is required")
 	}
 	body := map[string]any{}
+	target := "the task's configured targets"
 	if strings.TrimSpace(in.Agent) != "" {
-		ref, err := s.resolveAgent(ctx, in.Agent)
+		ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 		if err != nil {
 			return nil, nil, err
 		}
 		body["agent_id"] = ref.ID
+		target = ref.label()
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Run automated task id %d now on %s.", in.TaskID, target))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/tasks/%d/run/", in.TaskID), body)
 	if err != nil {
@@ -238,10 +279,17 @@ func (s *Server) toolRunTask(ctx context.Context, _ *mcp.CallToolRequest, in run
 	return s.respond(s.responseText(raw))
 }
 
-func (s *Server) toolRebootAgent(ctx context.Context, _ *mcp.CallToolRequest, in rebootAgentInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolRebootAgent(ctx context.Context, req *mcp.CallToolRequest, in rebootAgentInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Immediately reboot %s. Logged-in users will not be warned.", ref.label()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/agents/%s/reboot/", url.PathEscape(ref.ID)), map[string]any{})
 	if err != nil {
@@ -251,10 +299,17 @@ func (s *Server) toolRebootAgent(ctx context.Context, _ *mcp.CallToolRequest, in
 	return s.respond(fmt.Sprintf("Reboot requested for %s: %s", ref.label(), s.responseText(raw)))
 }
 
-func (s *Server) toolInstallUpdates(ctx context.Context, _ *mcp.CallToolRequest, in updatesActionInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolInstallUpdates(ctx context.Context, req *mcp.CallToolRequest, in updatesActionInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Install approved Windows updates on %s. Tactical policy may reboot the agent.", ref.label()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/winupdate/%s/install/", url.PathEscape(ref.ID)), map[string]any{})
 	if err != nil {
@@ -264,10 +319,17 @@ func (s *Server) toolInstallUpdates(ctx context.Context, _ *mcp.CallToolRequest,
 	return s.respond(fmt.Sprintf("Patch install on %s: %s", ref.label(), s.responseText(raw)))
 }
 
-func (s *Server) toolScanUpdates(ctx context.Context, _ *mcp.CallToolRequest, in updatesActionInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolScanUpdates(ctx context.Context, req *mcp.CallToolRequest, in updatesActionInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Start a Windows update scan on %s.", ref.label()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/winupdate/%s/scan/", url.PathEscape(ref.ID)), map[string]any{})
 	if err != nil {
@@ -276,8 +338,8 @@ func (s *Server) toolScanUpdates(ctx context.Context, _ *mcp.CallToolRequest, in
 	return s.respond(fmt.Sprintf("Update scan on %s: %s", ref.label(), s.responseText(raw)))
 }
 
-func (s *Server) toolServiceAction(ctx context.Context, _ *mcp.CallToolRequest, in serviceActionInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolServiceAction(ctx context.Context, req *mcp.CallToolRequest, in serviceActionInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -290,6 +352,13 @@ func (s *Server) toolServiceAction(ctx context.Context, _ *mcp.CallToolRequest, 
 	case "start", "stop", "restart":
 	default:
 		return nil, nil, fmt.Errorf("action must be start, stop or restart")
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("%s Windows service %q on %s.", action, service, ref.label()))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 
 	// The server can wait up to 64s for a restart (stop then start).
@@ -304,13 +373,20 @@ func (s *Server) toolServiceAction(ctx context.Context, _ *mcp.CallToolRequest, 
 	return s.respond(fmt.Sprintf("%s %s on %s: %s", action, service, ref.label(), s.responseText(raw)))
 }
 
-func (s *Server) toolAddNote(ctx context.Context, _ *mcp.CallToolRequest, in addNoteInput) (*mcp.CallToolResult, any, error) {
-	ref, err := s.resolveAgent(ctx, in.Agent)
+func (s *Server) toolAddNote(ctx context.Context, req *mcp.CallToolRequest, in addNoteInput) (*mcp.CallToolResult, any, error) {
+	ref, err := s.resolveAgentForWrite(ctx, in.Agent)
 	if err != nil {
 		return nil, nil, err
 	}
 	if strings.TrimSpace(in.Note) == "" {
 		return nil, nil, fmt.Errorf("note is required")
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Add this note to %s:\n%s", ref.label(), in.Note))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Post(ctx, fmt.Sprintf("/agents/%s/notes/", url.PathEscape(ref.ID)), map[string]any{
 		"agent_id": ref.ID,
@@ -322,9 +398,16 @@ func (s *Server) toolAddNote(ctx context.Context, _ *mcp.CallToolRequest, in add
 	return s.respond(fmt.Sprintf("Note added to %s: %s", ref.label(), s.responseText(raw)))
 }
 
-func (s *Server) toolCancelPendingAction(ctx context.Context, _ *mcp.CallToolRequest, in cancelPendingActionInput) (*mcp.CallToolResult, any, error) {
+func (s *Server) toolCancelPendingAction(ctx context.Context, req *mcp.CallToolRequest, in cancelPendingActionInput) (*mcp.CallToolResult, any, error) {
 	if in.ActionID <= 0 {
 		return nil, nil, fmt.Errorf("action_id is required")
+	}
+	approval, err := s.confirmation.require(req, fmt.Sprintf("Cancel Tactical RMM pending action id %d.", in.ActionID))
+	if err != nil {
+		return nil, nil, err
+	}
+	if approval != nil {
+		return approval, nil, nil
 	}
 	raw, err := s.api.Delete(ctx, fmt.Sprintf("/logs/pendingactions/%d/", in.ActionID))
 	if err != nil {

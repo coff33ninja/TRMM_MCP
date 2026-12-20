@@ -19,6 +19,9 @@ func TestDefaultIsValidShape(t *testing.T) {
 	if cfg.Tactical.Timeout.Duration() != 2*time.Minute {
 		t.Fatalf("default timeout = %s", cfg.Tactical.Timeout)
 	}
+	if cfg.Tactical.AllowInsecureHTTP {
+		t.Fatal("plaintext HTTP must be disabled by default")
+	}
 }
 
 func TestValidateNormalises(t *testing.T) {
@@ -37,6 +40,37 @@ func TestValidateNormalises(t *testing.T) {
 	}
 	if cfg.Logging.Level != "debug" {
 		t.Fatalf("log level = %q", cfg.Logging.Level)
+	}
+}
+
+func TestPlainHTTPRequiresExplicitOptIn(t *testing.T) {
+	cfg := Default()
+	cfg.Tactical.BaseURL = "http://api.example.com"
+	cfg.Tactical.APIKey = "test-key"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "allow_insecure_http") {
+		t.Fatalf("expected plaintext HTTP to require explicit opt-in, got %v", err)
+	}
+
+	cfg.Tactical.AllowInsecureHTTP = true
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("explicit plaintext HTTP opt-in should validate: %v", err)
+	}
+}
+
+func TestLoadPlainHTTPOptInFromEnvironment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[tactical]\nbase_url = \"https://api.example.com\"\napi_key = \"test-key\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvBaseURL, "http://api.example.com")
+	t.Setenv(EnvAllowInsecureHTTP, "true")
+
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Tactical.AllowInsecureHTTP {
+		t.Fatal("environment opt-in was not applied")
 	}
 }
 

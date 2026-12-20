@@ -8,11 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Clarify the AI-first administration goal, repository layout, Tactical tool boundaries, current public-repository and prerelease status, neutral host placeholders, and the separate read-only versus write-path live tests.
 - Implemented explicit Tactical permission selection in the AI-client installer. Integrated registrations now write `TRMM_ALLOW_WRITE=false` for read-only or `true` for write-enabled access across the five apply-capable adapters, with interactive prompting and non-interactive explicit-choice enforcement. Plan output and schemas include the permission choice.
 - Added explicit AI onboarding guidance for read-only versus write-enabled Tactical access. The AI must disclose current permissions, ask before enabling writes, keep read-only as the fallback, and verify the refreshed live tool set. Embedded handbook revision increased to 8.
 - Clarified updater metadata so Windows portable activation is reported as a platform capability, not as proof that the currently running executable is a portable install. Current installation ownership is explicitly reported as undetected; MSI users are directed to Windows Installer.
 
+### Fixed
+- Restrict mutating operations to exact agent hostnames or full agent IDs, rejecting partial hostname matches to prevent writes from targeting an unintended device.
+- Treat Tactical API non-success HTTP responses as errors instead of reporting failed requests as successful operations.
+- Report unavailable fleet inventory counts as unknown rather than displaying a misleading zero.
+- Handle HTTP server shutdown errors instead of silently discarding them.
+
+### Security
+- Require HTTPS for Tactical API requests by default; insecure HTTP requires an explicit configuration opt-in.
+- Require cryptographically bound, per-call user confirmation for mutating MCP operations. Confirmation is scoped to the session, tool and arguments, expires after five minutes, and cannot be reused.
+- Limit concurrent Tactical API requests to four to bound resource use during large or overlapping reads.
+
 ### Added
+
+- Added regression coverage for HTTP server lifecycle and shutdown behavior, HTTPS configuration policy, non-2xx Tactical API responses, unavailable inventory reporting, request concurrency limits, exact mutation targets and per-call write confirmation.
+- Hardened opt-in live command tests to require an explicit full agent ID and run only the safe hostname command by default; library-script execution requires a separately supplied script name.
+- Documented the per-call MCP write-confirmation design in ADR-001 and clarified the AI-facing permission, target-selection, script execution and release guidance.
+- Updated the Tactical handbook specification and tool map to distinguish implemented capabilities from curated coverage and outstanding compatibility validation.
 - Integrated the application icon assets into Windows executable resources, Linux DEB/RPM packages and Flatpak bundles, with AppStream metadata and CI asset validation.
 - Added a versioned Tactical RMM handbook embedded in the binary, including official API authentication, Swagger/beta API and future capability guidance, exposed through read-only MCP tool/resource access without runtime network dependency.
 - Added the `tactical_rmm_guide` MCP prompt with task/target/depth arguments, discovery-first workflows, permission guidance, script capability honesty and maintainer feedback instructions.

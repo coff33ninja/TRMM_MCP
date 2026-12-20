@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,7 +18,7 @@ func newTestClient(t *testing.T, h http.Handler) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	c, err := New(Options{BaseURL: srv.URL, APIKey: "test-key", Timeout: 5 * time.Second})
+	c, err := New(Options{BaseURL: srv.URL, APIKey: "test-key", Timeout: 5 * time.Second, AllowInsecureHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +65,7 @@ func TestRedirectDoesNotForwardAPIKey(t *testing.T) {
 	}))
 	defer source.Close()
 
-	c, err := New(Options{BaseURL: source.URL, APIKey: "sensitive-test-key", Timeout: 5 * time.Second})
+	c, err := New(Options{BaseURL: source.URL, APIKey: "sensitive-test-key", Timeout: 5 * time.Second, AllowInsecureHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +81,22 @@ func TestRedirectDoesNotForwardAPIKey(t *testing.T) {
 		t.Fatalf("API key leaked to redirect destination: %q", destinationKey)
 	}
 }
+
+func TestNewRequiresExplicitOptInForPlainHTTP(t *testing.T) {
+	_, err := New(Options{BaseURL: "http://api.example.com", APIKey: "test-key"})
+	if err == nil || !strings.Contains(err.Error(), "allow_insecure_http") {
+		t.Fatalf("expected plaintext HTTP to require explicit opt-in, got %v", err)
+	}
+
+	if _, err := New(Options{
+		BaseURL:           "http://api.example.com",
+		APIKey:            "test-key",
+		AllowInsecureHTTP: true,
+	}); err != nil {
+		t.Fatalf("explicit plaintext HTTP opt-in should work: %v", err)
+	}
+}
+
 func TestPostSendsJSON(t *testing.T) {
 	var body map[string]any
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +137,97 @@ func TestAPIErrorMapsDetail(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Not found.") {
 		t.Fatalf("message = %v", err)
+	}
+}
+
+func TestAllNon2xxStatusesAreErrors(t *testing.T) {
+	for _, status := range []int{http.StatusFound, http.StatusNotModified} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if status == http.StatusFound {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"detail":"redirect response"}`)
+					return
+				}
+				w.WriteHeader(status)
+			}))
+
+			_, err := c.Get(context.Background(), "/agents/", nil)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Status != status {
+				t.Fatalf("expected APIError status %d, got %T: %v", status, err, err)
+			}
+		})
+	}
+}
+
+func TestConcurrentRequestsAreBounded(t *testing.T) {
+	var active atomic.Int32
+	var maximum atomic.Int32
+	started := make(chan struct{}, maxConcurrentRequests+3)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current := active.Add(1)
+		for {
+			observed := maximum.Load()
+			if current <= observed || maximum.CompareAndSwap(observed, current) {
+				break
+			}
+		}
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		active.Add(-1)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := New(Options{
+		BaseURL:           server.URL,
+		APIKey:            "test-key",
+		Timeout:           5 * time.Second,
+		AllowInsecureHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < cap(started); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := client.Get(context.Background(), "/agents/", nil); err != nil {
+				t.Errorf("Get: %v", err)
+			}
+		}()
+	}
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		wg.Wait()
+	})
+
+	for i := 0; i < maxConcurrentRequests; i++ {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for concurrent request")
+		}
+	}
+	select {
+	case <-started:
+		t.Fatal("request limit allowed too many concurrent responses")
+	case <-time.After(100 * time.Millisecond):
+	}
+	releaseOnce.Do(func() { close(release) })
+	wg.Wait()
+
+	if got := maximum.Load(); got > maxConcurrentRequests {
+		t.Fatalf("maximum concurrent requests = %d, want at most %d", got, maxConcurrentRequests)
 	}
 }
 

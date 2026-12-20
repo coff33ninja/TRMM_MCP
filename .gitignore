@@ -33,3 +33,4 @@ trmm-mcp.toml
 *.swp
 .DS_Store
 Thumbs.db
+backups/

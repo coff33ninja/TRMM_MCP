@@ -1,7 +1,7 @@
 # TRMM_MCP Security & Engineering Audit
 
 - Audit date: 2026-12-13
-- Repository: `coff33ninja/TRMM_MCP` (private)
+- Repository: `coff33ninja/TRMM_MCP` (recorded as private in the original audit; public as of 2026-12-15)
 - Working directory: `E:\SCRIPTS\Utilities\TRMM_MCP`
 - Baseline commit: `bb66c68` (`Initial commit: Tactical RMM MCP server`)
 - Scope: current working tree, Go configuration/client/server code, MCP tool registration, tests, build, Git hygiene and HTTP transport.
@@ -154,12 +154,12 @@ The initial high-risk HTTP exposure and API redirect concerns have been addresse
 - At the time of this initial audit pass, no files had been staged, committed or pushed. Subsequent implementation and verification are recorded in the addendum below.
 ### 2026-12-13: Phase 4 progress
 
-- Installed `govulncheck` v1.11.0 on KUSANAGI.
+- Installed `govulncheck` v1.11.0 on the audit workstation.
 - Initial scan under Go 1.27.4 found four reachable Go standard-library vulnerabilities fixed in Go 1.27.5, plus one Windows-specific module vulnerability in `golang.org/x/sys` v0.41.0 (GO-2026-5024; fixed in v0.44.0).
 - Updated the project `go` directive to 1.27.5 and upgraded `golang.org/x/sys` to v0.44.0. The Go command now automatically selects the Go 1.27.5 toolchain from the module requirement.
 - Final `govulncheck ./...` under Go 1.27.5 reported: `No vulnerabilities found.`
 - Revalidated under Go 1.27.5: `go test -count=1 ./...` PASS; `go vet ./...` PASS; `go build -trimpath -o NUL ./cmd/trmm-mcp` PASS; `git diff --check` PASS; all Go files formatted.
-- `go test -race ./...` remains blocked at link time by Zig/LLD unresolved Windows synchronization API symbols. WSL is not installed on KUSANAGI, so a supported Linux race run remains outstanding.
+- `go test -race ./...` remains blocked at link time by Zig/LLD unresolved Windows synchronization API symbols. WSL was not installed on the audit workstation, so a supported Linux race run remains outstanding.
 - Phase 4 remains open pending the first GitHub Actions run of the Linux race job and explicit operator approval before any commit or push.
 - Release workflow review: `scripts/build.ps1` now preserves version/commit/date linker flags in both normal and `-Race` build modes. The normal release script build completed successfully and produced `bin/trmm-mcp.exe` (ignored build output).
 - Added `.github/workflows/ci.yml` to run unit tests with the race detector on Ubuntu, `go vet`, a production build and `govulncheck` on pushes and pull requests. The workflow is locally authored but cannot be executed until pushed to GitHub; no push was made.
@@ -229,7 +229,7 @@ remain as an audit trail.
 - **macOS PKG:** native macOS CI passed install, upgrade, reinstall/repair and
   uninstall. PKG is stable-only, unsigned and not notarized. Apple Developer ID
   signing/notarization remains pending.
-- **Latest signed release:** `v0.1.0-rc.2.dev.27.1` published 17 assets, including 14 distributable payloads, `checksums.txt`, `release-manifest.json` and its Sigstore bundle. The payloads include six direct binaries, four Linux packages, two Flatpak bundles and two Windows MSI packages. The release manifest binds commit `2f842182aa866e837b52b7ea0950f8d05ba8c211`; the release workflow verified the exact GitHub OIDC signer identity and the published checksums.
+- **Latest signed release in this 2026-12-13 addendum:** `v0.1.0-rc.2.dev.27.1` published 17 assets, including 14 distributable payloads, `checksums.txt`, `release-manifest.json` and its Sigstore bundle. The payloads include six direct binaries, four Linux packages, two Flatpak bundles and two Windows MSI packages. The release manifest binds commit `2f842182aa866e837b52b7ea0950f8d05ba8c211`; the release workflow verified the exact GitHub OIDC signer identity and the published checksums.
 - **Windows portable activation:** the embedded update CLI now supports a
   separate, explicitly approved `activate --yes` operation for portable EXE
   installs. It re-verifies the signed manifest and staged artifact, checks
@@ -248,3 +248,23 @@ remain as an audit trail.
 - **Deferred:** Windows Authenticode signing, Apple Developer ID signing and
   notarization, a public Homebrew tap, and Flathub publication. GitHub-hosted
   Flatpak bundles are available directly from releases.
+
+### Status correction (2026-12-15)
+
+The earlier audit addendum's statement that Windows MSI "remains stable-only"
+was incorrect. MSI packages are published in development prereleases and
+tagged RC/stable releases. The repository is public, and the latest published
+automatic development release is `v0.1.0-rc.2.dev.34.1` from commit
+`3b3d5d13bcca74d92e9e8bf461e56fff4b6231d9`; successful CI run `49524592742`
+published 17 assets, including two Windows MSI packages. These corrections
+update release status only; they do not change the historical audit findings
+or assert that a stable release has been published.
+### 2026-12-20: Current remediation status
+
+The staged remediation closes core server findings 1-6 from the December 15 readiness audit and corrects finding 15's release-channel documentation discrepancy. Evidence in the current source includes exact-target resolution for mutating operations, default HTTPS enforcement with explicit insecure-HTTP opt-in, rejection of all non-2xx Tactical API responses, unknown inventory reporting on failed reads, awaited/error-checked HTTP shutdown, and a four-request concurrency limit. Regression tests were added for these paths.
+
+The Tactical/MCP follow-ups for per-call write confirmation, exact mutation targets, and the stale `trmm_list_scripts` description are **COMPLETE**. Write confirmation is cryptographically bound to the MCP session, tool and arguments, expires after five minutes, is single-use, and fails closed when the client cannot provide elicitation.
+
+Findings 7-11 (installer transaction race, Windows path case handling, Unix directory fsync, Windows custom DACL preservation, and real-client/version-gate coverage) remain **INCOMPLETE**. Findings 12-14 (reviewer-gated stable release approval, serialized publication, and immutable third-party Action references) remain **INCOMPLETE**. Authorized live Tactical API compatibility testing and fresh independent multi-client validation also remain **INCOMPLETE**. The handbook is still a curated subset rather than full upstream API parity.
+
+Local validation on KUSANAGI for this staged revision: root `go test -count=1 ./...` **PASS** and root `go vet ./...` **PASS**. These local results do not substitute for GitHub CI, Linux race testing, native Windows/macOS jobs, vulnerability scanning, or a live Tactical API test. No stable-release approval is implied.

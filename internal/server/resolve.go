@@ -97,6 +97,38 @@ func (s *Server) resolveAgent(ctx context.Context, ref string) (agentRef, error)
 	return agentRef{}, fmt.Errorf("no agent matches %q. Known hostnames: %s", ref, strings.Join(hints, ", "))
 }
 
+func (s *Server) resolveAgentForWrite(ctx context.Context, ref string) (agentRef, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return agentRef{}, fmt.Errorf("agent is required: pass the exact agent_id or hostname")
+	}
+
+	agents, err := s.decodeAgentList(ctx)
+	if err != nil {
+		return agentRef{}, err
+	}
+
+	var matches []agentRef
+	for _, a := range agents {
+		if a.AgentID == ref || strings.EqualFold(a.Hostname, ref) {
+			matches = append(matches, agentRef{
+				ID:       a.AgentID,
+				Hostname: a.Hostname,
+				Client:   a.ClientName,
+				Site:     a.SiteName,
+			})
+		}
+	}
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		return agentRef{}, fmt.Errorf("no exact agent_id or hostname matches %q; pass the full agent_id or exact hostname", ref)
+	default:
+		return agentRef{}, ambiguousAgent(ref, matches)
+	}
+}
+
 func ambiguousAgent(ref string, refs []agentRef) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%q matches %d agents; pass the agent_id instead:", ref, len(refs))

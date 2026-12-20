@@ -23,7 +23,23 @@ The current implementation's first integration is the Tactical RMM API. That is 
 
 The core MCP server is one standalone Go binary, one config file, and stdio by default (Streamable HTTP on request). No Docker, Python or Node runtime is required to run it. Optional AI-client setup remains a separate helper binary; signed-update staging is embedded in the core executable.
 
+The interface is built for AI-assisted administration: use natural-language requests to handle repetitive fleet checks and routine operations through live, purpose-built tools. The aim is to reduce admin busywork while keeping credentials, permission scope and consequential decisions with the operator.
+
 See [Project vision and architecture](docs/PROJECT_VISION.md) for the motivation, security principles, native packaging direction, optional AI-client installer, controlled updates, machine-readable release history and roadmap. The [Tactical AI handbook and guided operations](docs/TACTICAL_AI_HANDBOOK_SPEC.md) defines embedded AI guidance, discoverable MCP prompts, API compatibility reporting and safe automation workflows. The separate [AI-client installer specification](docs/CLIENT_INSTALLER_SPEC.md) defines supported client adapters, dry-run plans, reversible registration and testing requirements. The [update agent specification](docs/UPDATE_AGENT_SPEC.md) defines signed releases, verified staging, explicit installation approval and rollback.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/trmm-mcp/` | Main MCP server entry point |
+| `cmd/release-manifest/` | Release manifest generator |
+| `internal/` | Go packages for configuration, Tactical API access, MCP tools, releases, updates and version metadata |
+| `client-installer/` | Separate Go module for AI-client detection and backed-up registration changes |
+| `docs/handbook/` | Human-edited Tactical guidance embedded in the server binary |
+| `docs/` | User guides, architecture and security decisions, specifications, and release procedures |
+| `scripts/` | Build, packaging, release verification and disposable lifecycle-test scripts |
+| `.github/workflows/` | CI and release automation |
+| `assets/` | Shared application icons and Linux AppStream metadata |
 
 ## Standalone project and release mode
 
@@ -39,13 +55,11 @@ require an API key. For HTTP transport, set `TRMM_TRANSPORT=http` and
 `TRMM_HTTP_ADDR=127.0.0.1:8099` before launching. Non-loopback HTTP listeners
 require `TRMM_HTTP_AUTH_TOKEN` with at least 32 characters.
 
-Release lookups use the project's GitHub Releases API. Because this repository
-is private, configure `TRMM_RELEASE_GITHUB_TOKEN` with a fine-grained token
-that has read-only Contents access to this repository. The token is used only
-for release metadata requests and is never returned to MCP clients. If the
-repository is made public later, this token will no longer be necessary.
-Without network access, `project_info` still works, while release lookups
-return a clear error.
+Release lookups use the project's public GitHub Releases API and do not require
+a token. You may set `TRMM_RELEASE_GITHUB_TOKEN` with read-only Contents access
+to raise GitHub API rate limits. The token is used only for release metadata
+requests and is never returned to MCP clients. Without network access,
+`project_info` still works, while release lookups return a clear error.
 
 Standalone mode is useful for AI clients that only need project/release
 intelligence. It is not yet a general-purpose local systems adapter.
@@ -64,8 +78,8 @@ is available beside the server. When found, it returns exact argument arrays
 for planning and staging so an agent can present the proposed action for
 explicit approval. The MCP tool itself never runs the staging command.
 
-Set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained, read-only Contents token for
-this private repository. Then:
+For higher GitHub API rate limits, optionally set `TRMM_RELEASE_GITHUB_TOKEN`
+to a fine-grained, read-only Contents token. Then:
 
 ```powershell
 go build -trimpath -o bin/trmm-mcp.exe ./cmd/trmm-mcp
@@ -165,6 +179,7 @@ both. Every setting has a working default except the URL and key.
 | `tactical.api_key_file` | – | – | Read the key from a file (first non-empty line) |
 | `tactical.timeout` | `TRMM_TIMEOUT` | `120s` | Per-request timeout (`90`, `90s`, `2m`) |
 | `tactical.insecure_skip_verify` | `TRMM_INSECURE_SKIP_VERIFY` | `false` | Allow self-signed certs |
+| `tactical.allow_insecure_http` | `TRMM_ALLOW_INSECURE_HTTP` | `false` | Allow plaintext API traffic (trusted networks only) |
 | `tactical.allow_write` | `TRMM_ALLOW_WRITE` | `false` | Register state-changing tools (explicit opt-in) |
 | `tactical.default_limit` | – | `40` | Default rows for list tools (max 500) |
 | `tactical.max_output_bytes` | – | `48000` | Response cap in characters |
@@ -271,10 +286,11 @@ These tools are available in both standalone and Tactical-integrated modes:
 | `release_notes` | Exact notes for a selected version |
 | `update_check` | SemVer comparison with upstream; never installs or downloads an update |
 
-Release tools contact the fixed project GitHub repository. On a private repository,
-set `TRMM_RELEASE_GITHUB_TOKEN` to a fine-grained read-only token. The manifest
-is generated during development and tagged release publication from GitHub release metadata and
-the exact `checksums.txt` asset. The latest published development release includes the validated manifest and Sigstore bundle.
+Release tools contact the fixed, public project repository. An optional
+`TRMM_RELEASE_GITHUB_TOKEN` can raise GitHub API rate limits. The manifest is
+generated during development and tagged release publication from GitHub
+release metadata and the exact `checksums.txt` asset. The latest published
+development release includes a manifest and its Sigstore bundle.
 
 ## Tactical RMM tools
 
@@ -299,7 +315,7 @@ the exact `checksums.txt` asset. The latest published development release includ
 | `trmm_list_alerts` | Alerts with severity and resolution state |
 | `trmm_audit_log` | Audit log with server-side pagination and filters |
 | `trmm_pending_actions` | Scheduled reboots and queued work |
-| `trmm_list_scripts` | Script library with ids for `trmm_run_script` |
+| `trmm_list_scripts` | Script library with ids for `trmm_run_script`; no dedicated script-test tool |
 | `trmm_get_script` | One script including its body |
 | `trmm_list_tasks` | Automated tasks (scheduled scripts/commands) |
 | `trmm_api_get` | Escape hatch: any GET path not covered above |
@@ -311,10 +327,10 @@ The Tactical adapter exposes the reusable MCP prompt `tactical_rmm_guide`. It ac
 In any MCP client that supports server prompts, select tactical_rmm_guide and provide its task, target and depth arguments. For example, OpenCode may expose a server prompt as a slash command when the MCP server is named trmm-mcp:
 
 ```text
-/trmm-mcp:tactical_rmm_guide "Retrieve live Tactical RMM data. Do not search the repository or use test fixtures." KUSANAGI thorough
+/trmm-mcp:tactical_rmm_guide "Retrieve live Tactical RMM data. Do not search the repository or use test fixtures." EXAMPLE-HOST thorough
 ```
 
-This is a live-agent inspection recipe, not a saved snapshot. The prompt directs the AI to call trmm_get_agent for the supplied hostname and report only returned identity, hardware, storage, network, session and monitoring fields. Replace KUSANAGI with any authorized hostname or agent ID. Missing fields must be reported as unavailable, not guessed or converted to zero.
+This is a live-agent inspection recipe, not a saved snapshot. The prompt directs the AI to call trmm_get_agent for the supplied hostname and report only returned identity, hardware, storage, network, session and monitoring fields. Replace `EXAMPLE-HOST` with an authorized hostname or agent ID. Missing fields must be reported as unavailable, not guessed or converted to zero.
 
 Other MCP clients may present the same server prompt through a prompt picker or another client-specific interface. The prompt itself is not tied to OpenCode.
 
@@ -333,11 +349,26 @@ Other MCP clients may present the same server prompt through a prompt picker or 
 | `trmm_add_agent_note` | Attach a note to an agent |
 | `trmm_cancel_pending_action` | Cancel a queued action by id |
 
-Tools accept either the 43-character `agent_id` or a hostname. If a hostname
-matches more than one agent, the call fails and lists the candidates so the
-model can retry with the id.
+For read tools, use an agent ID or hostname; a unique hostname substring may
+also resolve. Every write requires the exact agent ID or exact hostname
+returned by `trmm_list_agents`. Partial hostnames are rejected for writes.
+Ambiguous exact hostnames fail and list candidate IDs.
 
-Write tools are marked destructive where appropriate (`trmm_run_command`, `trmm_reboot_agent`, etc.) and carry a warning in the server instructions: confirm the target with a human before running anything that changes a machine. The server is read-only by default. Explicitly set `tactical.allow_write = true` or `TRMM_ALLOW_WRITE=true` to register state-changing tools.
+Write tools are marked destructive where appropriate (`trmm_run_command`,
+`trmm_reboot_agent`, etc.). The server is read-only by default. Explicitly set
+`tactical.allow_write = true` or `TRMM_ALLOW_WRITE=true` to register
+state-changing tools.
+
+Each write call also requires an MCP elicitation round-trip bound to the exact
+tool, arguments and operation. The connected client should present this
+confirmation to the user; a decline, cancellation, expired or changed request,
+or a client without elicitation support stops the call before the Tactical
+mutation. Use a least-privilege Tactical API key as an additional boundary.
+
+The Tactical API client requires HTTPS by default. Plain HTTP is rejected
+unless `tactical.allow_insecure_http = true` or `TRMM_ALLOW_INSECURE_HTTP=true`
+is explicitly set; use that exception only on a trusted network because the
+API key is sent without TLS.
 
 ## Output behaviour
 
@@ -365,11 +396,19 @@ the instance in `trmm-mcp.toml`:
 ```powershell
 $env:TRMM_LIVE = "1"
 $env:TRMM_LIVE_BIN = (Resolve-Path .\bin\trmm-mcp.exe).Path
-go test ./internal/server -run TestLive -v
+go test ./internal/server -run '^TestLiveInstance$' -v
 ```
 
-It only reads: server info, fleet listings, and agent detail/processes/services/
-software/updates/event log. Nothing is changed on the instance.
+This exact test reads server/API compatibility, the handbook prompt and
+resource, fleet/script/task summaries and, when an agent responds, agent
+details, checks, history, processes, services, software, updates and event
+logs. It does not invoke mutation tools. Keep `TRMM_LIVE_WRITE` unset. The
+separate `TestLiveCommand` requires `TRMM_LIVE_WRITE=1` and
+`TRMM_LIVE_AGENT_ID` containing the full 43-character agent ID. It runs only
+the `hostname` command against that explicitly selected agent; it never
+selects the first reachable agent. Library-script execution is disabled unless
+`TRMM_LIVE_SCRIPT` is set. Review the selected script's current body and obtain
+approval before enabling it, as a script can change the host.
 
 ## Troubleshooting
 
@@ -408,9 +447,15 @@ roadmap. AI coding-agent instructions are maintained in [`AGENTS.md`](AGENTS.md)
 
 The first automatic development prerelease containing Flatpak bundles is
 [`v0.1.0-rc.2.dev.18.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.18.1).
-It includes direct Windows/Linux/macOS binaries,
-Linux DEB/RPM packages, AMD64/ARM64 Flatpak bundles, checksums and signed
-release metadata. The latest successful automatic prerelease is [`v0.1.0-rc.2.dev.27.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.27.1), published with direct binaries, native packages, signed metadata and verified artifact staging. The earlier
+It includes direct Windows/Linux/macOS binaries, Linux DEB/RPM packages,
+AMD64/ARM64 Flatpak bundles, checksums and signed release metadata.
+
+As of 2026-12-15, the latest published automatic prerelease is
+[`v0.1.0-rc.2.dev.34.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.34.1).
+It contains 17 assets: 14 distributable payloads, checksums, a release
+manifest and its Sigstore bundle. Main-branch CI run `49524592742` passed all
+jobs, including prerelease publication. No stable release has been published.
+The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
 remains a historical candidate with its original ZIP/TAR archives. Every
 successful push to `main` publishes a uniquely versioned development
@@ -422,7 +467,8 @@ PKG installers are stable-only and available for AMD64/ARM64.
 Flatpak bundles are published in development prereleases and included in
 the stable/RC release workflow. CI passed bundle creation, sandbox permission,
 install, upgrade, configuration persistence and uninstall tests. They are not
-on Flathub. Homebrew is deferred while release assets remain private. See the
+on Flathub. No public Homebrew tap is published; that distribution channel
+remains deferred. See the
 project vision and release guide for the full packaging status.
 
 Build a local executable on Windows with:

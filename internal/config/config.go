@@ -20,17 +20,18 @@ import (
 
 // Environment variables understood by Load.
 const (
-	EnvConfig        = "TRMM_MCP_CONFIG"
-	EnvConfigAlt     = "TRMM_CONFIG"
-	EnvBaseURL       = "TRMM_BASE_URL"
-	EnvAPIKey        = "TRMM_API_KEY"
-	EnvTimeout       = "TRMM_TIMEOUT"
-	EnvTransport     = "TRMM_TRANSPORT"
-	EnvHTTPAddr      = "TRMM_HTTP_ADDR"
-	EnvHTTPAuthToken = "TRMM_HTTP_AUTH_TOKEN"
-	EnvAllowWrite    = "TRMM_ALLOW_WRITE"
-	EnvInsecure      = "TRMM_INSECURE_SKIP_VERIFY"
-	EnvLogLevel      = "TRMM_LOG_LEVEL"
+	EnvConfig            = "TRMM_MCP_CONFIG"
+	EnvConfigAlt         = "TRMM_CONFIG"
+	EnvBaseURL           = "TRMM_BASE_URL"
+	EnvAPIKey            = "TRMM_API_KEY"
+	EnvTimeout           = "TRMM_TIMEOUT"
+	EnvTransport         = "TRMM_TRANSPORT"
+	EnvHTTPAddr          = "TRMM_HTTP_ADDR"
+	EnvHTTPAuthToken     = "TRMM_HTTP_AUTH_TOKEN"
+	EnvAllowWrite        = "TRMM_ALLOW_WRITE"
+	EnvInsecure          = "TRMM_INSECURE_SKIP_VERIFY"
+	EnvAllowInsecureHTTP = "TRMM_ALLOW_INSECURE_HTTP"
+	EnvLogLevel          = "TRMM_LOG_LEVEL"
 )
 
 // DefaultFileName is looked up in the working directory when no path is given.
@@ -64,6 +65,7 @@ type Tactical struct {
 	APIKeyFile         string   `toml:"api_key_file"`
 	Timeout            Duration `toml:"timeout"`
 	InsecureSkipVerify bool     `toml:"insecure_skip_verify"`
+	AllowInsecureHTTP  bool     `toml:"allow_insecure_http"`
 	// AllowWrite registers the tools that change state on agents.
 	AllowWrite bool `toml:"allow_write"`
 	// DefaultLimit is the row cap for list tools when the caller does not set one.
@@ -258,6 +260,13 @@ func (c *Config) applyEnv() error {
 		}
 		c.Tactical.InsecureSkipVerify = b
 	}
+	if v := strings.TrimSpace(os.Getenv(EnvAllowInsecureHTTP)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("%s=%q is not a boolean: %w", EnvAllowInsecureHTTP, v, err)
+		}
+		c.Tactical.AllowInsecureHTTP = b
+	}
 	return nil
 }
 
@@ -341,6 +350,9 @@ func (c *Config) Validate() error {
 	}
 	if u.Host == "" {
 		return fmt.Errorf("tactical.base_url %q has no host", c.Tactical.BaseURL)
+	}
+	if u.Scheme == "http" && !c.Tactical.AllowInsecureHTTP {
+		return fmt.Errorf("tactical.base_url uses plaintext HTTP; set tactical.allow_insecure_http = true or %s=true only on a trusted network", EnvAllowInsecureHTTP)
 	}
 	if p := strings.TrimRight(u.Path, "/"); strings.HasSuffix(p, "/api/v3") || strings.HasSuffix(p, "/api") {
 		return fmt.Errorf("tactical.base_url %q must point at the API root (https://api.example.com), without /api", c.Tactical.BaseURL)
@@ -436,6 +448,9 @@ timeout = "120s"
 
 # Only enable for self-signed certificates on a trusted network.
 insecure_skip_verify = false
+
+# Plain HTTP sends the API key without TLS. Only enable on a trusted network.
+allow_insecure_http = false
 
 # Set true only when state-changing tools are intentionally required.
 # The default is read-only.

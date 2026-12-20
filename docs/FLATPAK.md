@@ -1,6 +1,6 @@
 # Flatpak distribution
 
-**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.27.1`.
+**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.34.1` as of 2026-12-15.
 Both AMD64 and ARM64 bundles are attached to the signed release. CI passed
 bundle creation, install, upgrade, app-private configuration persistence,
 permission checks and uninstall. The bundle is not published on Flathub.

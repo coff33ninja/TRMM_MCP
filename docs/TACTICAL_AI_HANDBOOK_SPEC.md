@@ -1,6 +1,6 @@
 # Tactical RMM AI Handbook and Guided Operations
 
-**Status:** Design approved for incremental implementation
+**Status:** Core handbook, MCP resources, guided prompt and compatibility tools are implemented. Multi-client usability and stable-readiness checks remain open.
 **Scope:** Tactical RMM integration, AI-facing guidance, API compatibility reporting, and maintainer feedback
 **Product boundary:** trmm-mcp is an independent project. It is not affiliated with, endorsed by, or an official Tactical RMM product.
 
@@ -10,7 +10,7 @@ Make the Tactical RMM integration understandable and usable by an AI agent witho
 
 The binary should carry a versioned, curated handbook and expose a guided MCP prompt. MCP initialization instructions should tell the connected AI what this server provides and when to consult the guide. The prompt teaches the agent how to discover the connected instance, choose the narrowest supported tool, inspect evidence, plan work, request approval for changes, and report compatibility problems with actionable evidence. The AI sees the MCP interface and embedded operator knowledge, not the implementation language, source tree, module system or build process.
 
-The intended experience is not simply a command such as `/inspect-kusanagi`. It is a reusable operating playbook that works with any authorized Tactical RMM instance and any managed agent.
+The intended experience is not simply a command such as `/inspect-hostname`. It is a reusable operating playbook that works with any authorized Tactical RMM instance and any managed agent.
 
 ## 2. User and agent experience
 
@@ -22,7 +22,7 @@ The prompt must tell the agent to:
 
 1. Start with `trmm_server_info` and the embedded handbook.
 2. Use `trmm_list_agents` to discover targets when the target is unknown.
-3. Resolve a target unambiguously; use the returned agent ID when hostname matching is ambiguous.
+3. Resolve a target with its full agent ID or exact hostname. Read tools may accept a unique hostname substring, but state-changing calls reject partial matches and require the exact agent ID or hostname returned by `trmm_list_agents`.
 4. Call `trmm_get_agent` for a current baseline before making recommendations.
 5. Select the most specific read tool for the question. Use `trmm_api_get` only when no purpose-built tool covers the required read.
 6. Treat tool responses as live observations with timestamps/limitations, not as timeless facts.
@@ -32,6 +32,8 @@ The prompt must tell the agent to:
 10. Never claim a command ran, a script was created, a host was repaired, or an update was installed unless a tool result confirms it.
 
 The prompt is a guide, not an authorization mechanism. Server-side permission checks remain authoritative. MCP defines the prompt name and arguments; slash commands, prompt pickers and other presentation are client-specific. A client that does not expose MCP prompts can still use the initialized server instructions and discover/call available tools.
+
+The current server registers write tools only when `tactical.allow_write` is enabled. Before any mutation, it returns an MCP elicitation request bound to the exact tool, arguments and operation, and executes only after receiving an unexpired, matching positive response. A decline, cancellation, altered response or client without elicitation support fails closed. The connected client is responsible for presenting the request to the user; the Tactical API key's permissions remain an independent authorization boundary.
 
 ### 2.2 Reusable command recipes
 
@@ -53,7 +55,7 @@ Each recipe identifies the discovery calls, follow-up calls, expected fields, in
 
 ### 2.3 Dynamic target selection
 
-Do not bake KUSANAGI or any maintainer machine into the product's generic prompt. A hostname can be supplied by the user as a task parameter, but the guide must work across tenants and installations. The prompt may include a user-supplied target and instruct the agent to resolve it live.
+Do not bake a specific hostname or any maintainer machine into the product's generic prompt. A hostname can be supplied by the user as a task parameter, but the guide must work across tenants and installations. The prompt may include a user-supplied target and instruct the agent to resolve it live.
 
 ## 3. Embedded handbook
 
@@ -230,6 +232,11 @@ Deliver one independently testable increment at a time. Keep the existing stable
 - [x] Test compatibility failure classification and sanitized evidence with simulated authentication, route, server and response-shape failures.
 - [ ] Review documentation, changelog, security boundaries and release artifacts.
 
+A user-reported OpenCode session on 2026-12-15 invoked the guide prompt and
+performed read-only live target discovery, detail retrieval and supplemental
+inventory queries. This validates one client only; a second independent client
+is still required for the multi-client check.
+
 ### Phase 7: Stable-release readiness
 - [ ] Complete the separately tracked icon task.
 - [ ] Close all agreed documentation and compatibility gaps.
@@ -266,9 +273,9 @@ The official API guidance was reviewed during design. It states that Tactical's 
 
 The generic tactical_rmm_guide prompt must support a repeatable, agent-focused inspection request. For any MCP client that supports prompts, select tactical_rmm_guide from the connected server and supply these arguments. The MCP prompt name and argument order are independent of the client. OpenCode may expose the prompt as a slash command; other clients may present a prompt picker or another invocation UI.
 
-/trmm-mcp:tactical_rmm_guide "Retrieve live Tactical RMM data. Do not search the repository or use test fixtures." KUSANAGI thorough
+/trmm-mcp:tactical_rmm_guide "Retrieve live Tactical RMM data. Do not search the repository or use test fixtures." EXAMPLE-HOST thorough
 
-This is an example target, not a tenant identity embedded in the binary. The prompt must resolve KUSANAGI through the connected Tactical adapter and call trmm_get_agent for the live record. It must not reproduce a previously observed snapshot or use test fixture data.
+This is an example target, not a tenant identity embedded in the binary. Replace `EXAMPLE-HOST` with an authorized hostname or agent ID. The prompt must resolve it through the connected Tactical adapter and call trmm_get_agent for the live record. It must not reproduce a previously observed snapshot or use test fixture data.
 
 For an agent inventory request, the AI should report the fields actually returned by trmm_get_agent, grouped as:
 

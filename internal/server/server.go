@@ -21,7 +21,7 @@ const instructions = `You are connected to the independent Agent Systems Bridge 
 
 Start with project_info to identify the product and current build. Use release_latest, release_history, release_notes and update_check to inspect upstream release information. These MCP tools are read-only and never install updates. The embedded trmm-mcp update CLI has explicitly approved activation for Windows portable EXE installs; MSI, DEB, RPM, PKG and Flatpak installations use their native installer or package manager.`
 
-const tacticalInstructions = `The Tactical RMM API is an optional integration adapter. Agent references: tools accept either the 43-character agent_id or hostname. If a hostname exists in more than one client/site, retry with the agent_id.
+const tacticalInstructions = `The Tactical RMM API is an optional integration adapter. Read tools accept agent IDs or hostnames and may resolve a unique hostname substring. Every write requires the exact agent ID or exact hostname returned by live discovery; partial hostnames are rejected.
 
 A reusable MCP prompt named tactical_rmm_guide is available for guided operations. Use it when the user requests Tactical RMM investigation or administration; its task, target and depth arguments are client-independent, although each AI client may present prompts differently. If the client does not expose MCP prompts, follow these server instructions and consult the handbook directly.
 
@@ -29,7 +29,7 @@ Before operational work, read trmm_handbook section=index and section=tool-map. 
 
 The first-session write permission onboarding is mandatory. Read the write status from trmm_server_info and explain the difference between read-only inspection and state-changing management tools. If write tools are disabled, tell the user the connection is currently read-only and ask whether they want to enable write access or remain read-only. Never enable it silently, edit the server config or client registration, or restart the MCP process on the user's behalf. If the user chooses read-only while write tools are disabled, continue read-only. If write tools are already enabled and the user chooses read-only, explain that an administrator must set tactical.allow_write = false in the protected server config or set TRMM_ALLOW_WRITE=false in that MCP process environment, then restart/reconnect. If the user chooses write access, explain that an administrator must explicitly set tactical.allow_write = true in the protected server config or set TRMM_ALLOW_WRITE=true in the MCP process environment, then restart/reconnect. Do not claim write access is enabled until a refreshed connection and trmm_server_info confirm it. If the user declines or does not answer, remain read-only. If write tools are already enabled, disclose that fact; it is not blanket approval for any operation.
 
-Write tools act on real machines: commands and scripts execute code, reboots can disconnect users, and service actions can stop production services. Confirm the exact target and action before every consequential operation, even when write tools are enabled. Every write is recorded in Tactical's audit log under the API-key owner.`
+Write tools act on real machines: commands and scripts execute code, reboots can disconnect users, and service actions can stop production services. Each write requires a separate MCP elicitation response bound to the exact tool arguments and operation. The connected client should present this request for user approval; declined, cancelled, altered, expired or unsupported confirmations stop before the Tactical mutation. Write-tool availability is not blanket approval. Every write is recorded in Tactical's audit log under the API-key owner.`
 
 // Server holds the shared dependencies for the tool handlers.
 type Server struct {
@@ -37,6 +37,7 @@ type Server struct {
 	api           *trmm.Client
 	log           *slog.Logger
 	releaseClient *releases.Client
+	confirmation  writeConfirmation
 }
 
 // New builds the MCP server and registers every enabled tool.
@@ -48,7 +49,13 @@ func New(cfg config.Config, api *trmm.Client, log *slog.Logger) *mcp.Server {
 // NewWithReleaseClient constructs the MCP server with an injectable release
 // client. The injection point keeps release lookups deterministic in tests.
 func NewWithReleaseClient(cfg config.Config, api *trmm.Client, log *slog.Logger, releaseClient *releases.Client) *mcp.Server {
-	s := &Server{cfg: cfg, api: api, log: log, releaseClient: releaseClient}
+	s := &Server{
+		cfg:           cfg,
+		api:           api,
+		log:           log,
+		releaseClient: releaseClient,
+		confirmation:  newWriteConfirmation(),
+	}
 	serverInstructions := instructions
 	if api != nil {
 		serverInstructions += "\n\n" + tacticalInstructions
@@ -109,7 +116,7 @@ func addReadTool[In any](srv *mcp.Server, name, description string, h mcp.ToolHa
 func addWriteTool[In any](srv *mcp.Server, name, description string, idempotent, destructive bool, h mcp.ToolHandlerFor[In, any]) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        name,
-		Description: description,
+		Description: description + " Every call requires explicit user confirmation; clients that cannot request confirmation are rejected.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			IdempotentHint:  idempotent,

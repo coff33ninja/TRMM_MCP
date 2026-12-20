@@ -18,7 +18,10 @@ import (
 	"time"
 )
 
-const maxResponseBytes = 64 << 20
+const (
+	maxResponseBytes      = 64 << 20
+	maxConcurrentRequests = 4
+)
 
 // Options configures a Client.
 type Options struct {
@@ -26,6 +29,7 @@ type Options struct {
 	APIKey             string
 	Timeout            time.Duration
 	InsecureSkipVerify bool
+	AllowInsecureHTTP  bool
 	UserAgent          string
 }
 
@@ -36,6 +40,7 @@ type Client struct {
 	hc        *http.Client
 	timeout   time.Duration
 	userAgent string
+	requests  chan struct{}
 }
 
 // New validates the options and builds a client.
@@ -50,6 +55,9 @@ func New(opts Options) (*Client, error) {
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("base URL %q must start with http:// or https://", base)
+	}
+	if u.Scheme == "http" && !opts.AllowInsecureHTTP {
+		return nil, fmt.Errorf("base URL %q uses plaintext HTTP; set tactical.allow_insecure_http = true only on a trusted network", base)
 	}
 	if u.Host == "" {
 		return nil, fmt.Errorf("base URL %q has no host", base)
@@ -92,6 +100,7 @@ func New(opts Options) (*Client, error) {
 		},
 		timeout:   timeout,
 		userAgent: ua,
+		requests:  make(chan struct{}, maxConcurrentRequests),
 	}, nil
 }
 
@@ -155,6 +164,13 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, body
 		req.Header.Set("Content-Type", "application/json")
 	}
 
+	select {
+	case c.requests <- struct{}{}:
+		defer func() { <-c.requests }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for a Tactical RMM request slot: %w", ctx.Err())
+	}
+
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -183,7 +199,7 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, body
 		}
 	}
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := errorMessage(data)
 		if resp.StatusCode == http.StatusBadRequest && strings.Contains(msg, "Unable to contact the agent") {
 			msg += " (Tactical could not reach the agent over NATS: the machine may be offline, restarting, or its agent service stopped)"

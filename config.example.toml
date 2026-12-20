@@ -34,6 +34,9 @@ timeout = "120s"
 # Only enable for self-signed certificates on a trusted network.
 insecure_skip_verify = false
 
+# Plain HTTP sends the API key without TLS. Only enable on a trusted network.
+allow_insecure_http = false
+
 # Set true only when state-changing tools are intentionally required.
 # The default is read-only.
 allow_write = false

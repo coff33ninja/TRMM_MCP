@@ -18,6 +18,8 @@ or long-term boundary of the project. The architecture should allow additional
 systems and APIs to be connected without turning the core into a product tied
 to one upstream platform.
 
+Architectural decisions are recorded in [docs/adr/](./adr/).
+
 Working product description:
 
 > A small, security-conscious, agent-oriented systems bridge. It gives AI
@@ -132,7 +134,7 @@ Current distribution:
 | --- | --- | --- |
 | Windows | Standalone `.exe`, per-user `.msi` installer | one executable includes the MCP server and update CLI; it does not create a service or register clients. Authenticode signing remains pending. |
 | Linux | `.deb`, `.rpm`, Flatpak CLI bundle, portable binary | DEB/RPM are native host packages. Flatpak is optional and network-only sandboxed; it does not receive broad host access. |
-| macOS | Standalone binary and stable-only `.pkg` | PKG is currently unsigned/not notarized; Homebrew waits for public release hosting. |
+| macOS | Standalone binary and stable-only `.pkg` | PKG is currently unsigned/not notarized. No public Homebrew tap is published; that channel remains deferred. |
 | Cross-platform | Checksums, release manifest and Sigstore provenance | Every artifact maps to the same immutable source tag; SBOM generation remains planned. |
 
 ### Flatpak decision
@@ -168,38 +170,15 @@ build from source and meet Flathub's additional requirements.
 Release history should be useful to an AI agent, not just a list of GitHub
 pages for a person to read.
 
-Each release should eventually publish a stable JSON manifest containing at
-least:
-
-- Project and component identifiers.
-- SemVer version, channel (stable, rc, beta, etc.) and publication time.
-- Git tag, full commit and source repository.
-- Supported operating systems and architectures.
-- Artifact names, formats, download URLs, sizes and SHA-256 hashes.
-- Signature and provenance references when available.
-- Minimum supported OS/runtime information, if applicable.
-- Compatibility information for the optional installer and adapters.
-- Link to the exact changelog section and release notes.
-- Deprecations, known issues and upgrade notes.
-
-The manifest must be generated from the same tagged release inputs as the
-artifacts. It must not contain secrets, user data or machine-specific values.
-
-The core MCP server should expose read-only version/release information through
-a small set of stable resources or tools. Candidate concepts:
-
-- `project_info`: product identity, current version, commit, build time,
-  supported transports and enabled integrations.
-- `release_latest`: latest release for a requested channel and platform.
-- `release_history`: a bounded, paginated history of published releases.
-- `release_notes`: exact notes for a selected version.
-- `update_check`: compare installed version with the selected release
-  channel and return a recommendation; never install by itself.
-
-Names above are design proposals, not implemented tool contracts. Prefer MCP
-resources for stable descriptive data and tools for queries that need
-parameters or network access. Bound result sizes and cache remote metadata
-carefully so release history does not flood an agent's context.
+Release intelligence is implemented. Schema v1 in
+`docs/release-manifest.schema.json` binds each release to its version, channel,
+tag, commit and distributable artifacts with SHA-256 checksums. The development
+and tagged-release workflows generate and sign the final manifest and publish
+its Sigstore bundle. The core MCP server exposes read-only `project_info`,
+`release_latest`, `release_history`, `release_notes` and `update_check` tools.
+`update_check` compares versions and reports a recommendation; it never
+downloads or installs an update. The embedded updater handles signed staging
+only after explicit approval.
 
 ## 6. Permission model and agent trust
 
@@ -219,6 +198,14 @@ and as narrow as the upstream API permits. Tool descriptions should state
 side effects and required approval. The server must validate authorization
 itself; an AI agent's statement that a user approved something is not a
 security boundary.
+
+Current implementation: `tactical.allow_write` gates write-tool registration,
+while Tactical applies the API key user's permissions to each request. Before
+a mutation, the MCP server requires a signed, expiring, single-use
+multi-round-trip elicitation response bound to the exact tool call. Clients
+without elicitation support fail closed. The connected client is responsible
+for presenting the request to the user; this gate does not replace Tactical
+authorization or make the client itself a trusted identity provider.
 
 Where practical, use separate credentials or capability scopes for separate
 integrations. Log security-relevant actions without logging secrets. Provide
@@ -283,7 +270,7 @@ Never use a real user's AI configuration as an unbacked test fixture.
   Tactical RMM configuration or credentials.
 - [x] Add tests for SemVer precedence, manifest validation, artifact mapping,
   release API behaviour and tool responses.
-- [x] Verify the manifest is attached to a newly published development release (`v0.1.0-rc.2.dev.27.1`) with its Sigstore bundle and checksums.
+- [x] Verify the manifest is attached to a newly published development release (`v0.1.0-rc.2.dev.34.1`) with its Sigstore bundle and checksums.
   The historical 0.1.0-rc.2 release remains unchanged.
 
 ### Phase C: Native packaging

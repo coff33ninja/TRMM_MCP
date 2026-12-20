@@ -7,9 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/coff33ninja/trmm-mcp/internal/version"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type serverInfoInput struct{}
@@ -31,8 +30,8 @@ func (s *Server) registerInfoTools(srv *mcp.Server) {
 
 func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ serverInfoInput) (*mcp.CallToolResult, any, error) {
 	var b strings.Builder
-	b.WriteString("MCP server: " + version.String() + "\n")
-	b.WriteString("Base URL: " + s.api.BaseURL() + "\n")
+	b.WriteString("MCP server: ");b.WriteString(version.String());b.WriteString("\n")
+	b.WriteString("Base URL: ");b.WriteString(s.api.BaseURL());b.WriteString("\n")
 
 	var notes []string
 	raw, err := s.api.Get(ctx, "/core/dashinfo/", nil)
@@ -52,20 +51,24 @@ func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ s
 	if latest != "" && latest != ver {
 		line += " (latest available: " + latest + ")"
 	}
-	b.WriteString(line + "\n")
+	b.WriteString(line);b.WriteString("\n")
 
-	clients, err := s.listClients(ctx)
-	if err != nil {
-		notes = append(notes, "clients: "+err.Error())
+	clients, clientsErr := s.listClients(ctx)
+	if clientsErr != nil {
+		notes = append(notes, "clients: "+clientsErr.Error())
 	}
-	sites := 0
-	for _, c := range clients {
-		sites += len(c.Sites)
+	clientCount, siteCount := "unknown", "unknown"
+	if clientsErr == nil {
+		sites := 0
+		for _, c := range clients {
+			sites += len(c.Sites)
+		}
+		clientCount, siteCount = fmt.Sprint(len(clients)), fmt.Sprint(sites)
 	}
 
-	agents, err := s.decodeAgentList(ctx)
-	if err != nil {
-		notes = append(notes, "agents: "+err.Error())
+	agents, agentsErr := s.decodeAgentList(ctx)
+	if agentsErr != nil {
+		notes = append(notes, "agents: "+agentsErr.Error())
 	}
 	online := 0
 	maintenance := 0
@@ -77,23 +80,30 @@ func (s *Server) toolServerInfo(ctx context.Context, _ *mcp.CallToolRequest, _ s
 			maintenance++
 		}
 	}
-
-	scripts, err := s.listScripts(ctx)
-	if err != nil {
-		notes = append(notes, "scripts: "+err.Error())
+	agentCount, onlineCount, maintenanceCount := "unknown", "unknown", "unknown"
+	if agentsErr == nil {
+		agentCount = fmt.Sprint(len(agents))
+		onlineCount = fmt.Sprint(online)
+		maintenanceCount = fmt.Sprint(maintenance)
 	}
 
-	if err == nil || len(clients) > 0 {
-		fmt.Fprintf(&b, "Clients: %d   Sites: %d   Agents: %d (online %d, maintenance %d)   Scripts: %d\n",
-			len(clients), sites, len(agents), online, maintenance, len(scripts))
+	scripts, scriptsErr := s.listScripts(ctx)
+	if scriptsErr != nil {
+		notes = append(notes, "scripts: "+scriptsErr.Error())
 	}
+	scriptCount := "unknown"
+	if scriptsErr == nil {
+		scriptCount = fmt.Sprint(len(scripts))
+	}
+	fmt.Fprintf(&b, "Clients: %s   Sites: %s   Agents: %s (online %s, maintenance %s)   Scripts: %s\n",
+		clientCount, siteCount, agentCount, onlineCount, maintenanceCount, scriptCount)
 	if s.cfg.Tactical.AllowWrite {
 		b.WriteString("Write actions: enabled\n")
 	} else {
 		b.WriteString("Write actions: disabled (tactical.allow_write = false)\n")
 	}
 	for _, n := range notes {
-		b.WriteString("warning: " + n + "\n")
+		b.WriteString("warning: ");b.WriteString(n);b.WriteString("\n")
 	}
 	return s.respond(strings.TrimRight(b.String(), "\n"))
 }

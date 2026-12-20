@@ -85,7 +85,7 @@ func (s *Server) registerFleetTools(srv *mcp.Server) {
 		"List pending actions such as scheduled reboots and pending script runs, for all agents or one agent.",
 		s.toolPendingActions)
 	addReadTool(srv, "trmm_list_scripts",
-		"Browse the script library; returns ids that trmm_run_script and trmm_run_script_test accept.",
+		"Browse the script library; returns ids accepted by trmm_run_script. No script test or dry-run tool is available.",
 		s.toolListScripts)
 	addReadTool(srv, "trmm_get_script",
 		"Read one script definition including its script body, shell, arguments and timeout.",

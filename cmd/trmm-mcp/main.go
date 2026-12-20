@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -147,6 +148,7 @@ func run() error {
 			APIKey:             cfg.Tactical.APIKey,
 			Timeout:            cfg.Tactical.Timeout.Duration(),
 			InsecureSkipVerify: cfg.Tactical.InsecureSkipVerify,
+			AllowInsecureHTTP:  cfg.Tactical.AllowInsecureHTTP,
 			UserAgent:          "trmm-mcp/" + version.Version,
 		})
 		if err != nil {
@@ -212,6 +214,9 @@ func runCheck(cfg config.Config, api *trmm.Client) error {
 	if cfg.Tactical.InsecureSkipVerify {
 		fmt.Println("TLS verification: disabled")
 	}
+	if cfg.Tactical.AllowInsecureHTTP {
+		fmt.Println("WARNING: Tactical API traffic, including the API key, is sent without TLS")
+	}
 
 	build, err := api.Ping(ctx)
 	if err != nil {
@@ -243,6 +248,14 @@ func runCheck(cfg config.Config, api *trmm.Client) error {
 }
 
 func runHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.Logger) error {
+	listener, err := net.Listen("tcp", cfg.Server.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("listen for MCP HTTP on %s: %w", cfg.Server.HTTPAddr, err)
+	}
+	return serveHTTP(ctx, cfg, srv, log, listener)
+}
+
+func serveHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.Logger, listener net.Listener) error {
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
@@ -269,20 +282,40 @@ func runHTTP(ctx context.Context, cfg config.Config, srv *mcp.Server, log *slog.
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("serving MCP over HTTP", "addr", cfg.Server.HTTPAddr, "path", "/mcp", "write_tools", cfg.Tactical.AllowWrite, "http_auth", cfg.Server.HTTPAuthToken != "")
-		errCh <- httpSrv.ListenAndServe()
+		log.Info("serving MCP over HTTP", "addr", listener.Addr().String(), "path", "/mcp", "write_tools", cfg.Tactical.AllowWrite, "http_auth", cfg.Server.HTTPAuthToken != "")
+		errCh <- httpSrv.Serve(listener)
 	}()
 
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = httpSrv.Shutdown(shutdownCtx)
+		shutdownErr := httpSrv.Shutdown(shutdownCtx)
+		cancel()
+		if shutdownErr != nil {
+			closeErr := httpSrv.Close()
+			serveErr := <-errCh
+			return errors.Join(
+				fmt.Errorf("graceful HTTP shutdown failed: %w", shutdownErr),
+				wrapHTTPServerError("force-close HTTP server", closeErr),
+				wrapHTTPServerError("wait for HTTP server", serveErr),
+			)
+		}
+		serveErr := <-errCh
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			return fmt.Errorf("HTTP server stopped after shutdown: %w", serveErr)
+		}
 		return nil
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
-		return err
+		return fmt.Errorf("MCP HTTP server stopped: %w", err)
 	}
+}
+
+func wrapHTTPServerError(operation string, err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }

@@ -160,7 +160,7 @@ x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
 successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Run `49139423098` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
-The core server and updater CLI are now one executable; no separate updater binaries or package payloads are published. The latest verified automatic prerelease (v0.1.0-rc.2.dev.27.1) contains six direct binaries, four Linux DEB/RPM packages, two Flatpak bundles, two Windows MSI packages, checksums, a release manifest and its Sigstore bundle. The development workflow has passed end-to-end release-note synchronization, manifest generation, signing, signer-identity verification and published-checksum verification. macOS PKG remains stable-only.
+The core server and updater CLI are now one executable; no separate updater binaries or package payloads are published. As of 2026-12-15, the latest published automatic prerelease is `v0.1.0-rc.2.dev.34.1`. It contains 17 assets: six direct binaries, four Linux DEB/RPM packages, two Flatpak bundles, two Windows MSI packages, checksums, a release manifest and its Sigstore bundle. CI run `49524592742` from commit `3b3d5d13bcca74d92e9e8bf461e56fff4b6231d9` completed successfully, including the automatic prerelease publication job. No stable release has been published as of this date. macOS PKG remains stable-only.
 
 Flatpak bundle generation is implemented in `scripts/build-flatpak.sh` and
 included in CI/release automation. It packages AMD64/ARM64 CLI bundles with
@@ -171,8 +171,8 @@ Flathub. Package-managed updates use Flatpak's own install/reinstall
 mechanism, never binary replacement. See [`FLATPAK.md`](FLATPAK.md). A
 macOS PKG packages are built for both architectures on stable tags and
 install the server/updater under `/usr/local/bin`. They are currently unsigned
-and not notarized; Apple Developer ID signing remains pending. Homebrew is
-deferred while the repository and release assets remain private. See
+and not notarized; Apple Developer ID signing remains pending. No public
+Homebrew tap is published; that distribution channel remains deferred. See
 [`MACOS.md`](MACOS.md).
 
 Application identity assets are part of the packaging contract. Windows server builds
@@ -189,8 +189,8 @@ the release manifest.
 
 ## Installer lifecycle validation
 
-Installer tests run only on disposable GitHub-hosted runners. They must not
-install packages onto a developer workstation or the user's KUSANAGI machine.
+Installer Tests run only on disposable GitHub-hosted runners. They must not
+install packages onto a developer workstation or a managed endpoint.
 
 - **Windows MSI:** the lifecycle test builds two development prereleases, their matching stable release, and the next stable version. It installs into the default per-user directory, verifies Windows Installer registration, exercises same-version prerelease upgrades and prerelease-to-stable replacement, then tests a stable major upgrade, repair after deleting the updater executable, and uninstall.
 - **Linux DEB/RPM:** `scripts/test-linux-package-lifecycle.sh` uses `dpkg` and
@@ -229,13 +229,22 @@ release response includes the manifest when present and validates it against
 GitHub's release tag and prerelease channel. Update checks compare SemVer
 versions and never download or install anything.
 
-The historical v0.1.0-rc.2 release predates signed manifests and remains unchanged. The latest automatic development release, v0.1.0-rc.2.dev.27.1, includes a manifest generated from the final published description and assets, a Cosign Sigstore bundle, and checksums for both. The development workflow synchronizes and verifies the final release description before manifest generation, then signs and verifies the manifest against its exact GitHub Actions OIDC identity. The tagged RC/stable workflow contains the same release-note synchronization and signing sequence; a tagged run remains the final end-to-end validation for that separate workflow.
+The historical `v0.1.0-rc.2` release predates signed manifests and remains
+unchanged. The earlier `v0.1.0-rc.2.dev.27.1` release remains the documented
+end-to-end signer-identity and published-checksum verification record. As of
+2026-12-15, the latest published development release is
+`v0.1.0-rc.2.dev.34.1`, from commit
+`3b3d5d13bcca74d92e9e8bf461e56fff4b6231d9`; its successful CI run
+`49524592742` published 17 assets, including 14 payloads, checksums, a release
+manifest and a Sigstore bundle. The tagged RC/stable workflow contains the
+same release-note synchronization and signing sequence; a tagged run remains
+the final end-to-end validation for that separate workflow.
 
-The repository is currently private. Standalone MCP deployments need
-`TRMM_RELEASE_GITHUB_TOKEN` set to a fine-grained token with read-only Contents
-access to this repository. The token is used only for GitHub API reads and is
-never included in tool results or logs. A public repository can use unauthenticated
-release metadata requests within GitHub's rate limits.
+The repository is public. Standalone MCP deployments can request release
+metadata without authentication within GitHub's rate limits. An optional
+`TRMM_RELEASE_GITHUB_TOKEN` with read-only access can raise those limits; the
+token is used only for GitHub API reads and is never included in tool results
+or logs.
 
 The embedded `trmm-mcp update` CLI verifies the Sigstore manifest, selects the host's portable core binary, checks its SHA-256 and embedded build identity, and stages it after explicit `--yes` approval. Windows portable EXE activation is separately available with signature re-verification and rollback. MSI, DEB, RPM, PKG and Flatpak installations use their native installers or package managers. See
 [`UPDATE_AGENT_SPEC.md`](UPDATE_AGENT_SPEC.md) and
@@ -307,6 +316,6 @@ must not silently fall back to a hardcoded version.
 - **Flatpak:** AMD64/ARM64 CLI bundles are built with network-only permissions and app-private configuration. CI passed bundle creation, install, upgrade/reinstall, configuration persistence, permission checks and uninstall. The first automatic development release containing Flatpak is `v0.1.0-rc.2.dev.18.1`; bundles are also included in tagged RC/stable automation. They are not published on Flathub.
 - **macOS PKG:** stable-only AMD64/ARM64 packages install the single `trmm-mcp` executable under `/usr/local/bin`. Native macOS CI passed install, upgrade, reinstall/repair and uninstall. Packages are currently unsigned and not notarized; Apple Developer ID signing remains pending.
 - **Release integrity:** successful main-branch CI publishes uniquely versioned development prereleases. Both development and tagged-release workflows generate a manifest covering every distributable, append checksums using exact asset basenames, sign with Cosign keyless GitHub OIDC, verify the expected repository/workflow identity, and attach the manifest plus Sigstore bundle. Run `49147533311` passed after the release-note synchronization change and published `v0.1.0-rc.2.dev.27.1` from commit `2f842182aa866e837b52b7ea0950f8d05ba8c211`. The release contains 17 assets, including 14 distributable payloads and the checksums, signed manifest and Sigstore bundle.
-- **Installer lifecycle CI:** `scripts/test-msi-lifecycle.ps1`, `scripts/test-linux-package-lifecycle.sh`, `scripts/test-flatpak-lifecycle.sh` and `scripts/test-macos-pkg-lifecycle.sh` run only on disposable GitHub-hosted runners. They must never install packages on a developer workstation or the user's KUSANAGI machine.
+- **Installer lifecycle CI:** `scripts/test-msi-lifecycle.ps1`, `scripts/test-linux-package-lifecycle.sh`, `scripts/test-flatpak-lifecycle.sh` and `scripts/test-macos-pkg-lifecycle.sh` run only on disposable GitHub-hosted runners. They must never install packages on a developer workstation or a managed endpoint.
 - **Update activation:** the embedded update CLI verifies and stages signed portable binaries. Explicit Windows portable EXE activation re-verifies the manifest, rejects MSI-managed and standard Program Files installs, retains a rollback copy and restores the prior executable if post-swap version/commit verification fails. MSI/DEB/RPM/PKG/Flatpak updates remain the responsibility of their native installer/package manager.
 - **Deferred distribution/signing:** Authenticode signing, Apple Developer ID signing/notarization, a public Homebrew tap, and Flathub publication remain deferred. The GitHub-hosted Flatpak bundles are available directly from releases.

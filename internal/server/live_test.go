@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -10,6 +11,21 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+const livePromptTarget = "EXAMPLE-HOST"
+
+type liveWriteOptions struct {
+	agentID string
+	script  string
+}
+
+func parseLiveWriteOptions(agentID, script string) (liveWriteOptions, error) {
+	agentID = strings.TrimSpace(agentID)
+	if len(agentID) != 43 || !looksLikeAgentID(agentID) {
+		return liveWriteOptions{}, errors.New("TRMM_LIVE_AGENT_ID must be a full 43-character agent ID")
+	}
+	return liveWriteOptions{agentID: agentID, script: strings.TrimSpace(script)}, nil
+}
 
 // liveSession starts the real binary against the instance named in
 // trmm-mcp.toml. It is skipped unless TRMM_LIVE=1 and TRMM_LIVE_BIN are set, so
@@ -67,6 +83,57 @@ func liveCall(t *testing.T, ctx context.Context, cs *mcp.ClientSession, logs *st
 	return b.String()
 }
 
+func TestParseLiveWriteOptions(t *testing.T) {
+	validID := strings.Repeat("a", 43)
+	tests := []struct {
+		name        string
+		agentID     string
+		script      string
+		wantAgentID string
+		wantScript  string
+		wantErr     bool
+	}{
+		{
+			name:        "trims agent ID and optional script",
+			agentID:     " " + validID + " ",
+			script:      " Get-Info ",
+			wantAgentID: validID,
+			wantScript:  "Get-Info",
+		},
+		{
+			name:        "script is optional",
+			agentID:     validID,
+			wantAgentID: validID,
+		},
+		{name: "rejects empty agent ID", wantErr: true},
+		{name: "rejects hostname", agentID: "EXAMPLE-HOST", wantErr: true},
+		{name: "rejects partial agent ID", agentID: strings.Repeat("a", 42), wantErr: true},
+		{
+			name:    "rejects invalid agent ID characters",
+			agentID: strings.Repeat("a", 42) + "-",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseLiveWriteOptions(tt.agentID, tt.script)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseLiveWriteOptions() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if got.agentID != tt.wantAgentID {
+				t.Errorf("agentID = %q, want %q", got.agentID, tt.wantAgentID)
+			}
+			if got.script != tt.wantScript {
+				t.Errorf("script = %q, want %q", got.script, tt.wantScript)
+			}
+		})
+	}
+}
+
 // TestLiveInstance reads every read tool against the live instance.
 //
 //	$env:TRMM_LIVE=1; $env:TRMM_LIVE_BIN="...\trmm-mcp.exe"; go test ./internal/server -run TestLiveInstance -v
@@ -90,7 +157,7 @@ func TestLiveInstance(t *testing.T) {
 		Name: tacticalGuidePromptName,
 		Arguments: map[string]string{
 			"task":   "Inspect the live instance and explain current health",
-			"target": "KUSANAGI",
+			"target": livePromptTarget,
 			"depth":  "brief",
 		},
 	})
@@ -101,7 +168,7 @@ func TestLiveInstance(t *testing.T) {
 		t.Fatalf("live Tactical guide prompt returned %d messages", len(prompt.Messages))
 	}
 	promptText, ok := prompt.Messages[0].Content.(*mcp.TextContent)
-	if !ok || !strings.Contains(promptText.Text, "KUSANAGI") || !strings.Contains(promptText.Text, "UPSTREAM API REFERENCE") {
+	if !ok || !strings.Contains(promptText.Text, livePromptTarget) || !strings.Contains(promptText.Text, "UPSTREAM API REFERENCE") {
 		t.Fatalf("live Tactical guide prompt is incomplete: %+v", prompt.Messages)
 	}
 
@@ -158,42 +225,39 @@ func TestLiveInstance(t *testing.T) {
 	}
 }
 
-// TestLiveCommand runs a harmless command on a reachable agent. It changes
-// nothing on the machine but exercises the write path end to end.
+// TestLiveCommand runs a read-only command on an explicitly selected agent.
+// It requires a full agent ID; a library script is separately opt-in.
 //
-//	$env:TRMM_LIVE_WRITE=1  (in addition to TRMM_LIVE and TRMM_LIVE_BIN)
+// Set TRMM_LIVE_WRITE=1 and TRMM_LIVE_AGENT_ID, in addition to TRMM_LIVE and
+// TRMM_LIVE_BIN. Set TRMM_LIVE_SCRIPT only after reviewing that script's body.
 func TestLiveCommand(t *testing.T) {
-	if os.Getenv("TRMM_LIVE_WRITE") == "" {
-		t.Skip("set TRMM_LIVE_WRITE=1 to run a command on the configured instance")
+	if os.Getenv("TRMM_LIVE_WRITE") != "1" {
+		t.Skip("set TRMM_LIVE_WRITE=1 to run the explicit-target command test")
+	}
+	options, err := parseLiveWriteOptions(os.Getenv("TRMM_LIVE_AGENT_ID"), os.Getenv("TRMM_LIVE_SCRIPT"))
+	if err != nil {
+		t.Fatal(err)
 	}
 	ctx, cs, logs := liveSession(t)
 
-	host := firstReachableAgent(t, ctx, cs, logs, agentHostnames(t, ctx, cs, logs))
-	if host == "" {
-		t.Skip("no agent answered live queries")
-	}
-
 	out := liveCall(t, ctx, cs, logs, "trmm_run_command", map[string]any{
-		"agent": host, "command": "hostname", "shell": "cmd", "timeout": 20,
+		"agent": options.agentID, "command": "hostname", "shell": "cmd", "timeout": 20,
 	})
-	t.Logf("run_command on %s:\n%s", host, out)
+	t.Logf("run_command:\n%s", out)
 	if !strings.Contains(out, "--- stdout ---") {
 		t.Fatalf("command output was not rendered:\n%s", out)
 	}
 
-	// A read-only built-in script proves the script path, including name
-	// resolution and the wait-for-output mode.
-	scripts := liveCall(t, ctx, cs, logs, "trmm_list_scripts", map[string]any{"search": "Monitor - Get Info", "limit": 1})
-	if strings.Contains(scripts, "Monitor - Get Info") {
-		scriptOut := liveCall(t, ctx, cs, logs, "trmm_run_script", map[string]any{
-			"agent": host, "script": "Monitor - Get Info", "timeout": 95,
-		})
-		t.Logf("run_script on %s:\n%s", host, clip(scriptOut, 800))
-		if !strings.Contains(scriptOut, "Script \"Monitor - Get Info\"") {
-			t.Fatalf("script output was not rendered:\n%s", scriptOut)
-		}
-	} else {
-		t.Log("script 'Monitor - Get Info' not present, skipping run_script")
+	if options.script == "" {
+		t.Log("TRMM_LIVE_SCRIPT not set; skipping optional library script execution")
+		return
+	}
+	scriptOut := liveCall(t, ctx, cs, logs, "trmm_run_script", map[string]any{
+		"agent": options.agentID, "script": options.script, "timeout": 95,
+	})
+	t.Logf("run_script:\n%s", clip(scriptOut, 800))
+	if !strings.Contains(scriptOut, "Script \""+options.script+"\"") {
+		t.Fatalf("script output was not rendered:\n%s", scriptOut)
 	}
 }
 

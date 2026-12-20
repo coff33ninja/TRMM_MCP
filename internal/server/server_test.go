@@ -21,13 +21,28 @@ import (
 )
 
 const (
-	testAgentID   = "JgtGHPKgAZYtgplxgFEoaKyodnJvByZbrKMGaRkk"
-	testAgentID2  = "AAAAGHPKgAZYtgplxgFEoaKyodnJvByZbrKMGaRkk"
-	testAgentName = "KUSANAGI"
+	testAgentID    = "00000000" + "00000000" + "00000000" + "00000000"
+	testAgentID2   = "11111111" + "11111111" + "11111111" + "11111111"
+	testAgentName  = "TEST-SERVER"
+	testAgentName2 = "TEST-WORKSTATION"
 )
 
 // fakeRMM serves the subset of the Tactical API that the tests touch.
 func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
+	failures := fakeRMMFailures{}
+	if len(failAgentList) > 0 {
+		failures.agents = failAgentList[0]
+	}
+	return fakeRMMWithFailures(t, failures)
+}
+
+type fakeRMMFailures struct {
+	agents  bool
+	clients bool
+	scripts bool
+}
+
+func fakeRMMWithFailures(t *testing.T, failures fakeRMMFailures) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 
@@ -45,7 +60,7 @@ func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
 		writeJSON(w, "1.6.1")
 	})
 	mux.HandleFunc("GET /agents/{$}", func(w http.ResponseWriter, _ *http.Request) {
-		if len(failAgentList) > 0 && failAgentList[0] {
+		if failures.agents {
 			http.Error(w, `{"detail":"agent list temporarily unavailable"}`, http.StatusServiceUnavailable)
 			return
 		}
@@ -58,7 +73,7 @@ func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
 				"pending_actions_count": 2,
 			},
 			{
-				"agent_id": testAgentID2, "hostname": "OFFICE-PC", "status": "offline",
+				"agent_id": testAgentID2, "hostname": testAgentName2, "status": "offline",
 				"client_name": "REMOTE", "site_name": "OFFSITE", "monitoring_type": "workstation",
 				"operating_system": "Windows 11", "maintenance_mode": true,
 				"checks": map[string]any{"total": 0},
@@ -100,6 +115,10 @@ func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
 		writeJSON(w, "nt authority\\system\r\n")
 	})
 	mux.HandleFunc("GET /clients/", func(w http.ResponseWriter, _ *http.Request) {
+		if failures.clients {
+			http.Error(w, `{"detail":"client list temporarily unavailable"}`, http.StatusServiceUnavailable)
+			return
+		}
 		writeJSON(w, []map[string]any{
 			{"id": 1, "name": "Private", "agent_count": 1, "sites": []map[string]any{{"id": 1, "name": "ONSITE"}}},
 			{"id": 2, "name": "REMOTE", "agent_count": 1, "sites": []map[string]any{{"id": 2, "name": "OFFSITE"}}},
@@ -112,6 +131,10 @@ func fakeRMM(t *testing.T, failAgentList ...bool) *httptest.Server {
 		})
 	})
 	mux.HandleFunc("GET /scripts/", func(w http.ResponseWriter, _ *http.Request) {
+		if failures.scripts {
+			http.Error(w, `{"detail":"script list temporarily unavailable"}`, http.StatusServiceUnavailable)
+			return
+		}
 		writeJSON(w, []map[string]any{
 			{"id": 7, "name": "Disk Cleanup", "description": "cleans temp files", "shell": "powershell", "category": "Maintenance", "default_timeout": 120, "supported_platforms": []string{"windows"}},
 		})
@@ -145,6 +168,17 @@ func newTestSessionWithReleaseClient(t *testing.T, allowWrite bool, tune func(*c
 }
 
 func newTestSessionWithBackend(t *testing.T, baseURL string, allowWrite bool, tune func(*config.Config), releaseClient *releases.Client) *mcp.ClientSession {
+	return newTestSessionWithBackendAndElicitation(t, baseURL, allowWrite, tune, releaseClient, acceptTestWrite)
+}
+
+func newTestSessionWithBackendAndElicitation(
+	t *testing.T,
+	baseURL string,
+	allowWrite bool,
+	tune func(*config.Config),
+	releaseClient *releases.Client,
+	elicitationHandler func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error),
+) *mcp.ClientSession {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Tactical.BaseURL = baseURL
@@ -155,9 +189,10 @@ func newTestSessionWithBackend(t *testing.T, baseURL string, allowWrite bool, tu
 	}
 
 	api, err := trmm.New(trmm.Options{
-		BaseURL: cfg.Tactical.BaseURL,
-		APIKey:  cfg.Tactical.APIKey,
-		Timeout: 10 * time.Second,
+		BaseURL:           cfg.Tactical.BaseURL,
+		APIKey:            cfg.Tactical.APIKey,
+		Timeout:           10 * time.Second,
+		AllowInsecureHTTP: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -174,13 +209,23 @@ func newTestSessionWithBackend(t *testing.T, baseURL string, allowWrite bool, tu
 	}
 	t.Cleanup(func() { _ = ss.Close() })
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+	client := mcp.NewClient(
+		&mcp.Implementation{Name: "test-client", Version: "0.0.1"},
+		&mcp.ClientOptions{ElicitationHandler: elicitationHandler},
+	)
 	cs, err := client.Connect(ctx, clientTransport, nil)
 	if err != nil {
 		t.Fatalf("client connect: %v", err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	return cs
+}
+
+func acceptTestWrite(_ context.Context, _ *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+	return &mcp.ElicitResult{
+		Action:  "accept",
+		Content: map[string]any{"approved": true},
+	}, nil
 }
 
 func listToolNames(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.Tool {
@@ -241,6 +286,28 @@ func TestServerInfoIncludesMCPBuildIdentity(t *testing.T) {
 	want := "MCP server: " + version.String()
 	if !strings.Contains(got, want) {
 		t.Fatalf("trmm_server_info output missing build identity %q:\n%s", want, got)
+	}
+}
+
+func TestServerInfoShowsUnavailableInventoryAsUnknown(t *testing.T) {
+	tests := []struct {
+		name     string
+		failures fakeRMMFailures
+		want     string
+	}{
+		{name: "clients", failures: fakeRMMFailures{clients: true}, want: "Clients: unknown   Sites: unknown"},
+		{name: "agents", failures: fakeRMMFailures{agents: true}, want: "Agents: unknown (online unknown, maintenance unknown)"},
+		{name: "scripts", failures: fakeRMMFailures{scripts: true}, want: "Scripts: unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend := fakeRMMWithFailures(t, tt.failures)
+			cs := newTestSessionWithBackend(t, backend.URL, false, nil, nil)
+			got := callTool(t, cs, "trmm_server_info", map[string]any{})
+			if !strings.Contains(got, tt.want) || !strings.Contains(got, "warning:") {
+				t.Fatalf("server info should mark unavailable %s inventory as unknown and warn:\n%s", tt.name, got)
+			}
+		})
 	}
 }
 
@@ -634,7 +701,7 @@ func TestTacticalGuidePrompt(t *testing.T) {
 		Name: tacticalGuidePromptName,
 		Arguments: map[string]string{
 			"task":   "Inspect disk capacity and explain risks",
-			"target": "KUSANAGI",
+			"target": testAgentName,
 			"depth":  "thorough",
 		},
 	})
@@ -650,7 +717,7 @@ func TestTacticalGuidePrompt(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Inspect disk capacity and explain risks",
-		"Requested target: \"KUSANAGI\"",
+		"Requested target: \"" + testAgentName + "\"",
 		"trmm_server_info",
 		"trmm_get_agent",
 		"AGENT INVENTORY RESPONSE CONTRACT",
@@ -712,19 +779,19 @@ func TestServerInfo(t *testing.T) {
 func TestListAgentsAndFilters(t *testing.T) {
 	cs := newTestSession(t, true, nil)
 	out := callTool(t, cs, "trmm_list_agents", nil)
-	for _, want := range []string{"KUSANAGI", "ONLINE", "OFFICE-PC", "OFFLINE", "maint", "1 failing", testAgentID} {
+	for _, want := range []string{testAgentName, "ONLINE", testAgentName2, "OFFLINE", "maint", "1 failing", testAgentID} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
 	}
 
 	filtered := callTool(t, cs, "trmm_list_agents", map[string]any{"client": "remote"})
-	if !strings.Contains(filtered, "OFFICE-PC") || strings.Contains(filtered, "KUSANAGI") {
+	if !strings.Contains(filtered, testAgentName2) || strings.Contains(filtered, testAgentName) {
 		t.Fatalf("client filter failed:\n%s", filtered)
 	}
 
 	search := callTool(t, cs, "trmm_list_agents", map[string]any{"search": "server 2022"})
-	if !strings.Contains(search, "KUSANAGI") || strings.Contains(search, "OFFICE-PC") {
+	if !strings.Contains(search, testAgentName) || strings.Contains(search, testAgentName2) {
 		t.Fatalf("search failed:\n%s", search)
 	}
 }
@@ -759,8 +826,8 @@ func TestListSitesShowsUnknownCountsWhenAgentListUnavailable(t *testing.T) {
 }
 func TestGetAgentResolvesHostname(t *testing.T) {
 	cs := newTestSession(t, true, nil)
-	out := callTool(t, cs, "trmm_get_agent", map[string]any{"agent": "kusanagi"})
-	for _, want := range []string{"Hostname:", "KUSANAGI", "Agent ID:", testAgentID, "Uptime:", "C: 30 GB free of 100 GB", "1 total"} {
+	out := callTool(t, cs, "trmm_get_agent", map[string]any{"agent": strings.ToLower(testAgentName)})
+	for _, want := range []string{"Hostname:", testAgentName, "Agent ID:", testAgentID, "Uptime:", "C: 30 GB free of 100 GB", "1 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
@@ -773,7 +840,7 @@ func TestGetAgentResolvesHostname(t *testing.T) {
 func TestUnknownAgentListsHostnames(t *testing.T) {
 	cs := newTestSession(t, true, nil)
 	msg := callToolExpectError(t, cs, "trmm_get_agent", map[string]any{"agent": "does-not-exist"})
-	if !strings.Contains(msg, "KUSANAGI") {
+	if !strings.Contains(msg, testAgentName) {
 		t.Fatalf("error should list known hostnames: %s", msg)
 	}
 }
@@ -798,6 +865,48 @@ func TestRunCommandPassesArguments(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestMutatingToolRejectsPartialHostname(t *testing.T) {
+	cs := newTestSession(t, true, nil)
+	msg := callToolExpectError(t, cs, "trmm_run_command", map[string]any{
+		"agent": "SERVER", "command": "whoami", "shell": "cmd", "timeout": 30,
+	})
+	if !strings.Contains(msg, "exact hostname") {
+		t.Fatalf("expected partial target rejection, got %q", msg)
+	}
+}
+
+func TestMutatingToolRequiresPerCallConfirmation(t *testing.T) {
+	tests := []struct {
+		name               string
+		handler            func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error)
+		wantErrorSubstring string
+	}{
+		{
+			name: "declined",
+			handler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+				return &mcp.ElicitResult{Action: "decline"}, nil
+			},
+			wantErrorSubstring: "not approved",
+		},
+		{
+			name:               "client does not support elicitation",
+			wantErrorSubstring: "elicitation",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend := fakeRMM(t)
+			cs := newTestSessionWithBackendAndElicitation(t, backend.URL, true, nil, nil, tt.handler)
+			msg := callToolExpectError(t, cs, "trmm_run_command", map[string]any{
+				"agent": testAgentName, "command": "whoami", "shell": "cmd", "timeout": 30,
+			})
+			if !strings.Contains(strings.ToLower(msg), strings.ToLower(tt.wantErrorSubstring)) {
+				t.Fatalf("expected error containing %q, got %q", tt.wantErrorSubstring, msg)
+			}
+		})
 	}
 }
 

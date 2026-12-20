@@ -9,7 +9,8 @@
 - Tactical tools are registered only when the server is configured with a Tactical API client.
 - Write tools are registered only when `tactical.allow_write = true`.
 - All API calls use the configured API base URL and API key. Never ask the AI client to read the local config or key file.
-- Agent selectors accept an agent ID or hostname. If a hostname is ambiguous, resolve the agent list and retry with the unique ID.
+- Read tools accept an agent ID or hostname and may resolve a unique hostname substring. Write tools require an exact agent ID or exact hostname from live discovery; partial matches are rejected.
+- Every write call returns a multi-round-trip MCP elicitation request bound to the exact operation. Decline/cancel, altered or expired responses, and clients without elicitation support fail closed before mutation.
 - Purpose-built tools should be preferred over `trmm_api_get`.
 - Tool response limits are enforced by the server. Lists are bounded and may report omitted rows.
 - "Read-only" describes the operation's intent and returned data, not necessarily its HTTP verb. The alerts and audit-log search tools currently use PATCH requests to submit filters.
@@ -75,7 +76,7 @@ These tools are absent unless write actions are explicitly enabled in configurat
 4. Use focused tools to investigate the relevant symptom. Avoid broad collection when a narrow query answers the question.
 5. Check pending actions and recent history before proposing a new action that could duplicate queued work.
 6. Present observations separately from hypotheses. Include the relevant tool evidence and data freshness.
-7. For a proposed mutation, identify the exact target, command/script/task, expected impact, possible interruption and rollback. Ask for explicit user approval.
+7. For a proposed mutation, identify the exact target, command/script/task, expected impact, possible interruption and rollback. Approve the server's per-call elicitation only when it matches the user's explicit intent.
 8. After an approved action, verify its result using a read tool or history/audit data. Do not infer success from a successful request submission alone.
 
 ## Current capability gaps
