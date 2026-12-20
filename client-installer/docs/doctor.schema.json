@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/coff33ninja/TRMM_MCP/blob/main/client-installer/docs/doctor.schema.json",
+  "title": "trmm-mcp-setup diagnostic report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "healthy", "setup_executable", "diagnostics"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "healthy": { "type": "boolean" },
+    "setup_executable": { "type": "string" },
+    "server_executable": { "type": "string" },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "code", "message"],
+        "properties": {
+          "severity": { "enum": ["info", "warning", "error"] },
+          "code": { "type": "string", "minLength": 1 },
+          "target": { "type": "string" },
+          "message": { "type": "string", "minLength": 1 },
+          "remediation": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -131,6 +131,16 @@ section. Publish a non-prerelease GitHub Release with the same artifact and
 checksum discipline. The stable release must not be cut from a different or
 unreviewed tree merely to make the changelog fit.
 
+## Release security controls
+
+The tagged release workflow applies the `stable-release` GitHub Environment only to stable SemVer tags. That environment requires a reviewer approval and has administrator bypass disabled. The repository currently has one collaborator, its owner; that owner is the configured reviewer and self-review is permitted. Add a second trusted repository collaborator and update the environment reviewer list if an independent second-person approval is required.
+
+The repository ruleset `Protect version tags from updates and deletion` is active for `refs/tags/v*`. It blocks updates and deletion of version tags and has no bypass actors. New version tags can still be created by the validated release workflows.
+
+The development publication job and tagged-release publication job share the global concurrency group `trmm-mcp-release-publication` with `cancel-in-progress: false`. This serializes writes to GitHub Releases, assets, checksums and manifests across both workflows without cancelling an active publication.
+
+Every GitHub Action referenced by repository workflows is pinned to a verified full commit SHA. The human-readable version comment is informational; the immutable SHA is the executable reference. `scripts/check-release.sh` additionally blocks stable tags unless `docs/STABLE_RELEASE_READINESS.md` contains the exact `Status: READY` marker after the final audit. RC and development prereleases can still be used while stable readiness remains NOT READY.
+
 ## Build artifacts and native packaging
 
 The already-published `v0.1.0-rc.2` remains an archive-based historical
@@ -147,17 +157,17 @@ releases and publishes direct executable assets plus native packages:
 | macOS AMD64/ARM64 | Unsigned `.pkg` installer | Stable only |
 
 GoReleaser uses the `binary` format for direct executable assets. Each
-supported OS/architecture pair publishes one `trmm-mcp` executable with the MCP server and signed-update CLI integrated. Linux DEB/RPM, Windows MSI, Flatpak and macOS PKG installers all package that same single executable. nFPM
+supported OS/architecture pair publishes one `trmm-mcp` executable with the MCP server and signed-update CLI integrated. Linux DEB/RPM, Flatpak and macOS PKG installers package that core executable. Windows MSI packages additionally bundle the architecture-matched `trmm-mcp-setup.exe` helper, built from the separate `client-installer/` Go module. nFPM
 builds the Linux packages. `nfpm.msi.yaml` and
 `scripts/package-msi.sh` create per-user MSI packages using pinned nFPM
-v2.49.2. MSI packages install the executable and documentation under the
+v2.49.2. MSI packages install both executables and documentation under the
 current user's Programs directory. The MSI is currently unsigned with Authenticode; the signed release manifest and SHA-256 checksum protect artifact identity but do not remove Windows SmartScreen warnings. They do not create a service, alter firewall
 rules, register AI clients, or write credentials. Windows Installer accepts only a three-part numeric ProductVersion. The MSI uses the numeric x.y.z base of the full SemVer release as its ProductVersion, while nFPM retains the full prerelease identity for unique ProductCodes. Its allow_same_version upgrade policy is lifecycle-tested so successive development releases and the final stable release can replace one another safely.
 
 The GoReleaser snapshot build was locally validated for all six direct binaries
 and all four Linux packages. The x64 and ARM64 MSI packages were generated; the
 x64 MSI was installed, upgraded from 0.1.0 to 0.1.1, and uninstalled
-successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall, plus Linux DEB/RPM install, upgrade and removal, on disposable runners. Run `49139423098` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
+successfully. The CI workflow now exercises Windows MSI install, major upgrade, repair and uninstall on disposable runners, including MSI payload inspection and execution/version checks for the bundled AI-client helper; it also tests Linux DEB/RPM install, upgrade and removal. Run `49139423098` passed the Windows MSI, Linux DEB/RPM and Flatpak, and macOS PKG lifecycle suites. The first successful main-branch run (`49114122324`) published
 the six direct binaries, four Linux packages, checksums, signed manifest and
 Sigstore bundle. All 12 checksummed artifacts were downloaded and verified.
 The core server and updater CLI are now one executable; no separate updater binaries or package payloads are published. As of 2026-12-15, the latest published automatic prerelease is `v0.1.0-rc.2.dev.34.1`. It contains 17 assets: six direct binaries, four Linux DEB/RPM packages, two Flatpak bundles, two Windows MSI packages, checksums, a release manifest and its Sigstore bundle. CI run `49524592742` from commit `3b3d5d13bcca74d92e9e8bf461e56fff4b6231d9` completed successfully, including the automatic prerelease publication job. No stable release has been published as of this date. macOS PKG remains stable-only.
@@ -239,6 +249,18 @@ end-to-end signer-identity and published-checksum verification record. As of
 manifest and a Sigstore bundle. The tagged RC/stable workflow contains the
 same release-note synchronization and signing sequence; a tagged run remains
 the final end-to-end validation for that separate workflow.
+
+### Latest verified development release (2026-12-20)
+
+The successful main-branch workflow run `50679683190` published
+`v0.1.0-rc.2.dev.38.1` from commit
+`9515adf04add9ce7abc786afdbdb2666b24aeb7b`. All workflow jobs completed
+successfully, including native platform validation, Linux race/vet/security
+checks, packaging, release publication, manifest signing and published-asset
+checksum verification. The Windows AMD64 MSI was downloaded and independently
+matched against the GitHub asset digest and the release `checksums.txt`.
+
+The separate `client-installer` module remains a distinct Go module and is built independently, but its Windows helper is bundled inside both AMD64 and ARM64 MSI packages rather than published as a separate release asset. The MSI includes the MIT License as its interactive install-UI license, the current changelog, project notice, and user/operator documentation. The helper provides an interactive documentation menu and requires separate license acceptance and project-notice acknowledgement before applying client registrations. The MSI lifecycle test verifies the license dialog, documentation payload, helper presence and version through install, upgrade, repair and uninstall.
 
 The repository is public. Standalone MCP deployments can request release
 metadata without authentication within GitHub's rate limits. An optional

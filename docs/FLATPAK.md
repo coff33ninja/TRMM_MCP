@@ -1,6 +1,6 @@
 # Flatpak distribution
 
-**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.34.1` as of 2026-12-15.
+**Status:** published in automatic development prereleases, most recently `v0.1.0-rc.2.dev.38.1` from successful CI run `50679683190` on 2026-12-20.
 Both AMD64 and ARM64 bundles are attached to the signed release. CI passed
 bundle creation, install, upgrade, app-private configuration persistence,
 permission checks and uninstall. The bundle is not published on Flathub.
@@ -16,7 +16,11 @@ Freedesktop Platform 25.08 runtime. The runtime is supplied by Flathub; the app
 bundle is attached to the project's GitHub Release.
 
 This is a command-line MCP server, not a desktop application. Host MCP clients
-launch it through `flatpak run` and communicate over standard input/output.
+launch it through `flatpak run` and communicate over standard input/output. The
+sandboxed executable is not added to the host PATH; this is intentional because
+`/app/bin/trmm-mcp` exists only inside the Flatpak sandbox. Native DEB/RPM
+installations place `trmm-mcp` in `/usr/bin`, while the macOS PKG places it in
+`/usr/local/bin`.
 The sandbox grants network access only. It does not grant the home directory,
 host filesystem, D-Bus, devices, service management, or arbitrary host command
 execution. Configuration, cache and staged updates remain inside Flatpak's
@@ -55,6 +59,8 @@ through a protected environment variable. Do not put credentials in an MCP
 client's JSON/TOML registration.
 
 ## MCP client command
+
+Run the installed Flatpak from any host working directory with `flatpak run --command=trmm-mcp io.github.coff33ninja.trmm-mcp -version`. Do not expect the bare `trmm-mcp` command to resolve on the host PATH for a Flatpak-only installation.
 
 Use the following command and arguments in a local MCP client registration:
 

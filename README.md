@@ -71,8 +71,14 @@ verify the signed release manifest against the exact GitHub Actions OIDC
 workflow identity, select the matching portable core binary, and can stage it
 after explicit approval. The MCP server never replaces its own running
 executable, and package-managed installs always use their native installer.
-Every platform package now installs only the core executable. MSI-managed
-installations must be upgraded through Windows Installer. The core MCP
+Linux DEB/RPM, macOS PKG and Flatpak packages install the core executable.
+Windows MSI packages install both `trmm-mcp.exe` and the companion
+`trmm-mcp-setup.exe` AI-client registration utility. Interactive MSI setup
+presents the MIT License for acceptance and installs the current release notes,
+project notice and user guides. Run `trmm-mcp-setup.exe menu` to browse the
+installed documentation; registration apply requires separate acceptance of
+the license and acknowledgement of the project notice. MSI-managed installations
+must be upgraded through Windows Installer. The core MCP
 `update_check` tool remains read-only and reports whether the embedded update CLI
 is available beside the server. When found, it returns exact argument arrays
 for planning and staging so an agent can present the proposed action for
@@ -108,7 +114,7 @@ See the
 
 | Platform | Available release artifacts | Installation and updates |
 | --- | --- | --- |
-| Windows AMD64/ARM64 | Standalone .exe; per-user .msi on development prereleases, RCs and stable releases | One executable contains the MCP server and update CLI. Upgrade with a newer MSI; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
+| Windows AMD64/ARM64 | Standalone .exe; per-user .msi on development prereleases, RCs and stable releases | MSI installs the MCP server, signed-update CLI and architecture-matched AI-client setup helper. Upgrade with a newer MSI; uninstall through Windows Settings. MSI is not yet Authenticode-signed. See [Windows installer notes](docs/WINDOWS.md). |
 | Linux AMD64/ARM64 | Standalone binary, .deb, .rpm | One executable contains the MCP server and update CLI. Install and upgrade through apt or dnf. See [Linux package notes](docs/LINUX.md). |
 | macOS AMD64/ARM64 | Standalone binaries; stable-only unsigned .pkg | One executable contains the MCP server and update CLI. See [macOS installer notes](docs/MACOS.md). |
 | Flatpak | AMD64/ARM64 bundles | Published in development prereleases; CLI-only sandbox with network access. Update through Flatpak. See [Flatpak notes](docs/FLATPAK.md). |
@@ -120,7 +126,7 @@ reserved for a future application bundle because the current PKG installs a
 command-line executable only.
 
 Native packages do not install a background service, open ports, change firewall
-rules, or register AI clients. Linux package removal uses `sudo apt remove trmm-mcp`
+rules, or register AI clients. The canonical server command is `trmm-mcp`: Linux DEB/RPM packages install it in `/usr/bin`, and the macOS PKG installs it in `/usr/local/bin`. The Windows MSI adds its per-user install directory to the current user's PATH, so `trmm-mcp` and `trmm-mcp-setup` work from a new terminal after installation. Flatpak is intentionally invoked through `flatpak run` because its executable is sandboxed and is not placed on the host PATH. Use a new terminal after install/uninstall so it receives the updated environment. Linux package removal uses `sudo apt remove trmm-mcp`
 or `sudo dnf remove trmm-mcp`. See [Linux package notes](docs/LINUX.md) for install, upgrade and removal details. MSI-managed Windows installations must be upgraded
 with Windows Installer, not the portable updater activation command.
 
@@ -196,24 +202,31 @@ Register the installed executable by its absolute path. Do not assume an AI desk
 
 | Package | MCP client command |
 | --- | --- |
-| Windows MSI | `C:/Users/<user>/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe` |
+| Windows MSI | `C:/Users/<user>/AppData/Local/Programs/trmm-mcp/trmm-mcp.exe` (helper: `trmm-mcp-setup.exe` in the same directory) |
 | Linux DEB/RPM | `/usr/bin/trmm-mcp` |
 | macOS PKG | `/usr/local/bin/trmm-mcp` |
 | Flatpak | Absolute host path to `flatpak`; launch with `run --command=trmm-mcp io.github.coff33ninja.trmm-mcp` |
 | Portable binary | Exact absolute path where you placed the executable |
 
-The Windows MSI does not add the install directory to `PATH`. Flatpak is launched through the host Flatpak application because its MCP executable is inside the sandbox. See the platform installation guides for complete client-registration examples and configuration paths: [Windows](docs/WINDOWS.md), [Linux](docs/LINUX.md), [macOS](docs/MACOS.md), and [Flatpak](docs/FLATPAK.md).
+The Windows MSI adds the install directory to the current user's `PATH`; a new terminal is required to inherit the change. Flatpak is launched through the host Flatpak application because its MCP executable is inside the sandbox. See the platform installation guides for complete client-registration examples and configuration paths: [Windows](docs/WINDOWS.md), [Linux](docs/LINUX.md), [macOS](docs/MACOS.md), and [Flatpak](docs/FLATPAK.md).
 
 All clients use the same command; only the wrapper differs. Replace the paths.
 
 For project/release intelligence without the Tactical RMM adapter, use
 `-standalone` and omit the config file. Client-specific examples follow.
 
-The optional installer lives in `client-installer/`. It detects seven
-clients and supports explicit, backed-up apply/undo for Claude Code, Codex CLI,
-Claude Desktop, Cursor and Windsurf. OpenCode and VS Code remain preview-only.
-Plans are read-only; registration requires `--yes`, and undo refuses to
-overwrite later configuration edits. See the
+The optional installer lives in `client-installer/` as a separate Go module.
+It detects nine clients and supports explicit, backed-up apply/undo for all nine:
+Claude Code, Codex CLI, Gemini CLI and strict-JSON OpenCode through isolated
+staged native CLI profiles; OpenCode JSONC and VS Code stable user settings
+through comment-preserving JSONC transactions; Claude Desktop, Cursor,
+Windsurf and Google Antigravity through guarded JSON file adapters. `status`
+reports actual registrations and recovery backups; `doctor` checks executable,
+configuration and client compatibility problems. Plans are read-only;
+registration requires `--yes`, and undo refuses to overwrite later configuration
+edits. The helper remains independently buildable and testable, but the Windows
+MSI bundles its architecture-matched executable beside the core server. It is
+not published as a separate release asset. See the
 [installer specification](docs/CLIENT_INSTALLER_SPEC.md).
 
 **Claude Desktop** (`%APPDATA%/Claude/claude_desktop_config.json`):
@@ -450,20 +463,27 @@ The first automatic development prerelease containing Flatpak bundles is
 It includes direct Windows/Linux/macOS binaries, Linux DEB/RPM packages,
 AMD64/ARM64 Flatpak bundles, checksums and signed release metadata.
 
-As of 2026-12-15, the latest published automatic prerelease is
-[`v0.1.0-rc.2.dev.34.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.34.1).
-It contains 17 assets: 14 distributable payloads, checksums, a release
-manifest and its Sigstore bundle. Main-branch CI run `49524592742` passed all
-jobs, including prerelease publication. No stable release has been published.
+As of 2026-12-20, the latest published automatic prerelease is
+[`v0.1.0-rc.2.dev.38.1`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2.dev.38.1),
+from commit `9515adf04add9ce7abc786afdbdb2666b24aeb7b`. Main-branch CI run
+`50679683190` completed successfully, including native platform validation,
+release publication, manifest signing and published-checksum verification.
+The Windows AMD64 MSI was downloaded and independently checksum-verified.
+No stable release has been published.
 The earlier
 [`v0.1.0-rc.2`](https://github.com/coff33ninja/TRMM_MCP/releases/tag/v0.1.0-rc.2)
 remains a historical candidate with its original ZIP/TAR archives. Every
 successful push to `main` publishes a uniquely versioned development
 prerelease after validation; pull requests do not publish releases.
 
-Stable releases remain manually approved. Per-user Windows MSI packages are
-published in development prereleases, RCs and stable releases. Unsigned macOS
-PKG installers are stable-only and available for AMD64/ARM64.
+Stable releases require approval through the protected `stable-release` GitHub
+environment. Version tags are protected against updates/deletion, and all
+release publication jobs share a non-cancelling concurrency group. Stable tags
+are additionally blocked until the final audit marks
+`docs/STABLE_RELEASE_READINESS.md` READY. Per-user Windows MSI packages are
+published in development prereleases, RCs and stable releases. Authenticode
+signing is deferred until after the first stable release; unsigned macOS PKG
+installers remain stable-only and available for AMD64/ARM64.
 Flatpak bundles are published in development prereleases and included in
 the stable/RC release workflow. CI passed bundle creation, sandbox permission,
 install, upgrade, configuration persistence and uninstall tests. They are not

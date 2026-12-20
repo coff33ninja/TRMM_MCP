@@ -4,7 +4,7 @@ A separate Go module for optional AI-client discovery and safe, reversible MCP r
 
 ## Implemented status
 
-The installer currently supports read-only detection/planning and explicit, backed-up apply/undo for eight clients. All four CLI-managed clients use the shared staged-CLI transaction engine:
+The installer currently supports read-only detection/planning and explicit, backed-up apply/undo for nine clients. All four CLI-managed clients use the shared staged-CLI transaction engine:
 
 - **Claude Code**: official `claude mcp add --scope user` CLI, executed against an isolated `CLAUDE_CONFIG_DIR` staging profile.
 - **Codex CLI**: official `codex mcp add` CLI, executed against an isolated `CODEX_HOME` staging profile.
@@ -12,7 +12,7 @@ The installer currently supports read-only detection/planning and explicit, back
 - **OpenCode**: official `opencode mcp add --global` CLI, executed against an isolated `OPENCODE_CONFIG_DIR` staging profile. On Windows, its npm `.cmd` shim is resolved to the package's native executable without invoking a shell.
 - **Claude Desktop, Cursor, Windsurf and Google Antigravity**: JSON file adapters. Antigravity uses its documented global `mcpServers` configuration file.
 
-VS Code remains preview-only. OpenCode JSONC files are detected but not automatically modified because comments must be preserved; the adapter currently requires the strict JSON `opencode.json` file.
+VS Code stable user-profile `settings.json` and OpenCode `opencode.jsonc` now use a comment-preserving JSONC editor. It retains existing comments, formatting, unrelated settings and trailing-comma style, rejects duplicate keys and malformed JSONC, refuses a conflicting server name, and uses the same backed-up atomic transaction and guarded undo as the JSON file adapter. VS Code custom profiles can be targeted with an explicit absolute `--config-path`; Insiders profiles are not auto-detected.
 
 The CLI extension point is the `ClientAdapter` interface in `internal/cliadapter`. Each registered adapter declares its staging environment, isolated config location, tested version range and apply gate. The shared engine owns the transaction lifecycle; a new CLI adapter supplies only its native command, config inspection, staged validation and registration merge. Preview definitions are visible to detection/planning but cannot execute apply.
 
@@ -26,9 +26,17 @@ trmm-mcp-setup.exe detect
 trmm-mcp-setup.exe detect --json
 trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe"
 trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --json
+trmm-mcp-setup.exe status --json
+trmm-mcp-setup.exe doctor --binary "C:\tools\trmm-mcp.exe" --json
+python -m json.tool docs/status.schema.json > $null
+python -m json.tool docs/doctor.schema.json > $null
 ~~~
 
 Detection does not open AI client UIs or change configuration. For all four CLI-managed clients it invokes only the executable's `--version` command, reports the detected version and compatibility status, and honours `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME` and `OPENCODE_CONFIG_DIR`. Apply repeats the version check, copies the current profile into a temporary isolated profile, and invokes the native CLI with the client's documented profile override. It validates the staged result, extracts only the requested MCP registration, merges that entry into the latest live configuration, and commits with displaced-version verification. The live profile is never passed to the CLI. If unrelated changes appear in the staged profile, apply stops before touching the live configuration. Versions outside the tested range remain detection/plan-only.
+
+## Interactive information menu and acknowledgements
+
+Run `trmm-mcp-setup menu` to browse the MIT License, project and installer notice, current release notes, project overview, Windows guide, client-installer guide and security audit. These documents are shipped in the Windows MSI beside the executables under the installation directory. The MSI uses the repository `LICENSE` file as its interactive Windows Installer license text. Before `apply` changes a client profile, an interactive run displays the license and project notice and asks for separate acknowledgements. Non-interactive runs must pass both `--accept-license` and `--acknowledge-notice` in addition to `--yes`. Declining either acknowledgement aborts before client configuration is changed. Read-only `detect`, `plan`, `status` and `doctor` do not require acceptance.
 
 ## Permission choice for integrated mode
 
@@ -39,6 +47,12 @@ Standalone mode does not connect to Tactical RMM and has no Tactical write permi
 
 A plan preview defaults to read-only and accepts `--permission read-only|write-enabled`. During interactive apply, the installer asks the user if `--permission` is omitted. Non-interactive apply must pass `--permission` explicitly. Skipping or declining the prompt never enables writes. The environment value is included in the backed-up client registration and can be verified after the AI client reconnects.
 
+## Status and diagnostics
+
+`status [--client ID|all] [--name NAME] [--json]` inspects the named registration in each detected client profile. It reports not-registered, managed, broken-command, broken-config, name-conflict, invalid-registration, invalid-config and unsafe-target states; displays the executable and arguments; reports the Tactical read-only/write-enabled override; and lists recovery backup paths indexed by successful installer transactions. Environment values are redacted, with only key names and the `TRMM_ALLOW_WRITE` boolean shown. Legacy transactions without an index remain recoverable using the backup path returned by their original `apply` result.
+
+`doctor [--binary PATH] [--name NAME] [--json]` checks the helper and server executable, client CLI compatibility, known config-file readability/writability and JSON/JSONC/TOML syntax, symlink safety, registration conflicts and command reachability. For integrated registrations it also verifies the referenced server TOML exists and parses, and warns when POSIX permissions expose a potentially credential-bearing config to group/other users. It is read-only. JSON output includes stable diagnostic codes, severity and remediation. It exits non-zero when blocking errors are found; warnings do not change files.
+
 ## Apply and undo
 
 Review a read-only plan first. Apply requires explicit `--yes`, an absolute binary path and a unique transaction-backup path:
@@ -46,6 +60,8 @@ Review a read-only plan first. Apply requires explicit `--yes`, an absolute bina
 ~~~powershell
 trmm-mcp-setup.exe plan --binary "C:\tools\trmm-mcp.exe" --client codex-cli --mode integrated --config "$env:APPDATA\trmm-mcp\config.toml" --permission read-only
 trmm-mcp-setup.exe apply --client codex-cli --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json" --mode integrated --config "$env:APPDATA\trmm-mcp\config.toml" --permission read-only --yes
+trmm-mcp-setup.exe apply --client vscode-copilot --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\vscode-transaction.json" --yes
+trmm-mcp-setup.exe apply --client opencode --config-path "$env:APPDATA\opencode\opencode.jsonc" --binary "C:\tools\trmm-mcp.exe" --backup "$env:LOCALAPPDATA\trmm-mcp\opencode-jsonc-transaction.json" --yes
 trmm-mcp-setup.exe undo --backup "$env:LOCALAPPDATA\trmm-mcp\codex-transaction.json"
 ~~~
 
@@ -66,10 +82,10 @@ CLI adapters run the client's own supported CLI against an isolated temporary pr
 
 - Claude Code CLI
 - Codex CLI
-- OpenCode (staged native-CLI apply/undo; strict JSON config only, JSONC is detection-only)
+- OpenCode (staged native-CLI apply/undo for strict JSON; comment-preserving JSONC file apply/undo when `opencode.jsonc` is the selected config)
 - Gemini CLI (staged native-CLI apply/undo)
 - Google Antigravity (documented global JSON config; backed-up file apply/undo)
-- VS Code with GitHub Copilot (detection/plan only)
+- VS Code with GitHub Copilot (stable user-profile `settings.json`, comment-preserving JSONC apply/undo)
 - Claude Desktop
 - Cursor
 - Windsurf

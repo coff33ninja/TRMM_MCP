@@ -126,6 +126,45 @@ func Build(req Request) (Report, error) {
 		}
 
 		item.Action = "would-register"
+		if (client.ID == "opencode" && filepath.Ext(preferredConfigPath(client)) == ".jsonc") || client.ID == "vscode-copilot" {
+			item.Method = "jsonc-file"
+			item.ConfigPath = preferredConfigPath(client)
+			var entry map[string]any
+			if client.ID == "opencode" {
+				command := append([]string{req.BinaryPath}, serverArgs...)
+				entry = map[string]any{"type": "local", "command": command}
+				if len(environment) > 0 {
+					entry["environment"] = environment
+				}
+			} else {
+				entry = map[string]any{"type": "stdio", "command": req.BinaryPath, "args": serverArgs}
+				if len(environment) > 0 {
+					entry["env"] = environment
+				}
+			}
+			item.Environment = environment
+			item.ConfigSnippet = map[string]any{"mcp": map[string]any{"servers": map[string]any{req.ServerName: entry}}}
+			format := "vscode"
+			if client.ID == "opencode" {
+				format = "opencode"
+			}
+			inspection := configedit.InspectJSONC(item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs, environment, format)
+			item.Inspection = &inspection
+			item.ConflictCheck = inspection.ConflictCheck
+			switch inspection.Status {
+			case "already-managed":
+				item.Action = "already-configured"
+			case "conflict", "invalid-config", "unreadable":
+				item.Action = "conflict"
+				item.Notes = append(item.Notes, inspection.Reason)
+			}
+			item.Notes = append(item.Notes, "Comment-preserving JSONC registration preview; no configuration was changed.")
+			if req.Mode == "integrated" {
+				item.Notes = append(item.Notes, "TRMM_ALLOW_WRITE is explicitly set by the selected permission mode.")
+			}
+			report.Plans = append(report.Plans, item)
+			continue
+		}
 		switch client.ID {
 		case "claude-code", "codex-cli", "gemini-cli", "opencode":
 			if !hasCLI(&item, client.Executable) {

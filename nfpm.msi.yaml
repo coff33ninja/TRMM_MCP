@@ -5,17 +5,38 @@ version: ${PACKAGE_VERSION}
 maintainer: trmm-mcp project
 description: Independent, permission-conscious MCP bridge for AI agents.
 homepage: https://github.com/coff33ninja/TRMM_MCP
+scripts:
+  postinstall: ./scripts/msi-postinstall-path.ps1
+  preremove: ./scripts/msi-preremove-path.ps1
 
 contents:
   - src: ${BINARY_PATH}
     dst: /trmm-mcp.exe
     expand: true
+  - src: ${SETUP_BINARY_PATH}
+    dst: /trmm-mcp-setup.exe
+    expand: true
+  - src: ./LICENSE
+    dst: /LICENSE
+    type: license
   - src: ./README.md
     dst: /README.md
   - src: ./CHANGELOG.md
     dst: /CHANGELOG.md
   - src: ./config.example.toml
     dst: /config.example.toml
+  - src: ./docs/INSTALLER_MENU.md
+    dst: /docs/INSTALLER_MENU.md
+  - src: ./docs/INSTALLER_NOTICE.md
+    dst: /docs/INSTALLER_NOTICE.md
+  - src: ./docs/PROJECT_VISION.md
+    dst: /docs/PROJECT_VISION.md
+  - src: ./docs/WINDOWS.md
+    dst: /docs/WINDOWS.md
+  - src: ./docs/CLIENT_INSTALLER_SPEC.md
+    dst: /docs/CLIENT_INSTALLER_SPEC.md
+  - src: ./docs/SECURITY_AUDIT.md
+    dst: /docs/SECURITY_AUDIT.md
 
 msi:
   manufacturer: trmm-mcp project
@@ -26,8 +47,15 @@ msi:
   version: ${MSI_PRODUCT_VERSION}
   upgrade:
     allow_same_version: true
+  shortcuts:
+    - name: trmm-mcp Setup and Documentation
+      target: /trmm-mcp-setup.exe
+      arguments: menu
+      description: Review the license, project notice, release notes and setup documentation.
+      icon: ${BINARY_PATH}
   file_versions:
     /trmm-mcp.exe: ""
+    /trmm-mcp-setup.exe: ""
   properties:
-    ARPCOMMENTS: "Independent MCP server with embedded signed-update tools for AI agents. No background service is installed."
+    ARPCOMMENTS: "Independent MCP server and AI-client registration helper. No background service is installed."
     ARPURLINFOABOUT: https://github.com/coff33ninja/TRMM_MCP

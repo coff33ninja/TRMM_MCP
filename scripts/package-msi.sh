@@ -31,7 +31,8 @@ if (( major > 255 || minor > 255 || patch > 65535 )); then
 fi
 
 case "$arch" in
-  amd64|arm64) ;;
+  amd64) goarch=amd64 ;;
+  arm64) goarch=arm64 ;;
   *)
     echo "Unsupported MSI architecture: $arch (expected amd64 or arm64)" >&2
     exit 2
@@ -43,7 +44,23 @@ if [[ ! -f "$BINARY_PATH" ]]; then
   exit 2
 fi
 
-export MSI_PRODUCT_VERSION
+# The AI-client registration helper remains its own Go module, but is shipped
+# beside the server in every MSI. Build it for the exact MSI architecture when
+# the release pipeline has not supplied a prebuilt helper.
+build_dir=""
+if [[ -z "${SETUP_BINARY_PATH:-}" ]]; then
+  build_dir="$(mktemp -d)"
+  trap '[[ -z "$build_dir" ]] || rm -rf "$build_dir"' EXIT
+  SETUP_BINARY_PATH="$build_dir/trmm-mcp-setup.exe"
+  GOOS=windows GOARCH="$goarch" go -C client-installer build -trimpath -ldflags "-X main.version=$PACKAGE_VERSION" -o "$SETUP_BINARY_PATH" ./cmd/trmm-mcp-setup
+fi
+
+if [[ ! -f "$SETUP_BINARY_PATH" ]]; then
+  echo "AI-client installer executable not found: $SETUP_BINARY_PATH" >&2
+  exit 2
+fi
+
+export MSI_PRODUCT_VERSION SETUP_BINARY_PATH
 PACKAGE_ARCH="$arch" \
   go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2 package \
     --config nfpm.msi.yaml \
@@ -51,4 +68,4 @@ PACKAGE_ARCH="$arch" \
     --target "$output"
 
 test -s "$output"
-echo "Created per-user Windows $arch MSI: $output (release $PACKAGE_VERSION; ProductVersion $MSI_PRODUCT_VERSION)"
+echo "Created per-user Windows $arch MSI: $output (release $PACKAGE_VERSION; ProductVersion $MSI_PRODUCT_VERSION; includes trmm-mcp-setup.exe)"

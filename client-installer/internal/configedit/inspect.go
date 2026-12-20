@@ -40,6 +40,7 @@ func InspectWithEnv(path, name, command string, args []string, env map[string]st
 		return result
 	}
 	result.Exists = true
+	data = trimUTF8BOM(data)
 	if err := rejectDuplicateKeys(data); err != nil {
 		result.ConflictCheck, result.Status, result.Reason = "failed", "invalid-config", err.Error()
 		return result
@@ -132,7 +133,14 @@ func equalStrings(a, b []string) bool {
 }
 
 // ValidateJSONDocument rejects malformed JSON and duplicate object keys.
-func ValidateJSONDocument(data []byte) error { return rejectDuplicateKeys(data) }
+func ValidateJSONDocument(data []byte) error { return rejectDuplicateKeys(trimUTF8BOM(data)) }
+
+func trimUTF8BOM(data []byte) []byte {
+	if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
+		return data[3:]
+	}
+	return data
+}
 
 func rejectDuplicateKeys(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))

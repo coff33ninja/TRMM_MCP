@@ -24,7 +24,7 @@
           "client_name": { "type": "string" },
           "detected": { "type": "boolean" },
           "action": { "enum": ["would-register", "not-detected", "needs-cli", "unsupported", "already-configured", "conflict", "detection-only"] },
-          "method": { "enum": ["cli", "file", "cli-managed", "file-managed"] },
+          "method": { "enum": ["cli", "file", "jsonc-file", "cli-managed", "file-managed"] },
           "executable": { "type": "string" },
           "arguments": { "type": "array", "items": { "type": "string" } },
           "config_path": { "type": "string" },

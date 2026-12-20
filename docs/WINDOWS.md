@@ -1,6 +1,6 @@
 # Windows MSI installer
 
-**Status:** development prerelease, RC and stable releases; per-user install, AMD64 and ARM64. The MSI installs the single MCP executable and documentation. It does not install a Windows service, add a firewall rule, change PATH, register an AI client, or write credentials.
+**Status:** development prerelease, RC and stable releases; per-user install, AMD64 and ARM64. The MSI installs the MCP server, the architecture-matched `trmm-mcp-setup.exe` AI-client registration helper, and documentation. It does not install a Windows service, add a firewall rule, automatically register an AI client, or write credentials. It adds the per-user install directory to the installing user's PATH so `trmm-mcp` and `trmm-mcp-setup` can be launched from any working directory. Uninstall removes only that exact PATH entry.
 
 The MSI is currently not Authenticode-signed. The release manifest and SHA-256 checksums provide artifact integrity information, but they do not create a Windows publisher identity or SmartScreen reputation. Review the release and verify the artifact before approving installation. Do not disable SmartScreen globally.
 
@@ -15,7 +15,15 @@ MSI packages are published in automatic development prereleases and tagged RC/st
 
 ## Install
 
-For the normal interactive installation, double-click the downloaded `.msi` and follow Windows Installer. This is a per-user installation and should not require machine-wide installation privileges.
+For the normal interactive installation, double-click the downloaded `.msi` and follow Windows Installer. The installer displays the MIT License and requires acceptance before continuing. This is a per-user installation and should not require machine-wide installation privileges. The installer adds a **trmm-mcp Setup and Documentation** shortcut to the Windows Start Menu; it opens the bundled document and setup menu.
+
+The menu includes the MIT License, project/installer notice, current changelog, project overview, Windows guide, client-installer guide and security audit. Before the helper applies a client registration, it separately displays the MIT License and project notice and requires both acknowledgements. Detection, planning, status and diagnostics remain read-only and do not require acceptance.
+
+Quiet installs using `/qn` do not display interactive dialogs. Administrators using silent deployment must review the same MIT License and project notice before deploying.
+
+After installation, open a new terminal (existing terminals keep their original environment) and run `trmm-mcp -version` or `trmm-mcp-setup version` from any directory. The installed command names retain their hyphens: `trmm-mcp` is the server and `trmm-mcp-setup` is the optional client-registration helper.
+
+The installer updates only the current user's PATH. It preserves existing entries, avoids duplicates, and removes its own entry on uninstall. The MSI uses the canonical `%LOCALAPPDATA%\Programs\trmm-mcp` location; custom `INSTALLFOLDER` overrides are rejected so the PATH entry cannot point at the wrong directory. Windows applications already running may need to be restarted before they inherit the updated PATH.
 
 The default location is:
 
@@ -32,7 +40,11 @@ msiexec.exe /i .\trmm-mcp_VERSION_windows_amd64.msi /qn /norestart
 Use the ARM64 filename on ARM64 Windows. The package installs:
 
 - `trmm-mcp.exe`, the MCP server.
-- README, changelog and example configuration documentation.
+- `trmm-mcp-setup.exe`, the companion AI-client registration utility. Its version command reports the MSI release version.
+- `LICENSE`, shown in the interactive Windows Installer license/acceptance screen.
+- `README.md`, `CHANGELOG.md` and `config.example.toml`.
+- `docs/INSTALLER_MENU.md`, `docs/INSTALLER_NOTICE.md`, project overview, Windows guide, client-installer guide and security audit.
+- A **trmm-mcp Setup and Documentation** Start Menu shortcut that opens the helper's interactive document menu.
 
 Check the installed server version:
 
@@ -78,7 +90,7 @@ Uninstall removes the package-managed executables and documentation. User config
 - Per-user MSI packages are architecture-specific and published in development prereleases, RCs and stable releases.
 - MSI and EXE downloads are not currently Authenticode-signed.
 - MSI upgrades and uninstall must be performed through Windows Installer.
-- No service, scheduled task, firewall exception, PATH mutation or AI-client registration is created.
+- No service, scheduled task, firewall exception or AI-client registration is created. The MSI does add its per-user install directory to the current user's PATH and removes that entry on uninstall.
 - The embedded trmm-mcp update command can stage verified releases. Its explicit activation path is for portable Windows EXE installs only and rejects MSI-managed installations.
 
 ## CI validation coverage
@@ -88,7 +100,20 @@ CI smoke-builds both AMD64 and ARM64 MSI packages. The full install, major-upgra
 
 ## Register the installed executable with an AI client
 
-Use the installed executable's absolute path in the client's local stdio MCP configuration. Do not use only `trmm-mcp.exe`: the MSI intentionally does not modify `PATH`, and desktop clients may not inherit the terminal environment.
+The MSI places `trmm-mcp-setup.exe` beside the server executable. MSI installation itself does not change AI-client configuration. Run the helper explicitly when you are ready to inspect and configure clients:
+
+```powershell
+$setup = Join-Path $env:LOCALAPPDATA 'Programs\trmm-mcp\trmm-mcp-setup.exe'
+& $setup menu
+& $setup detect
+& $setup plan --binary (Join-Path $env:LOCALAPPDATA 'Programs\trmm-mcp\trmm-mcp.exe')
+& $setup status --json
+& $setup doctor --binary (Join-Path $env:LOCALAPPDATA 'Programs\trmm-mcp\trmm-mcp.exe') --json
+```
+
+Review the plan before using the helper's explicit `apply` command. Apply/undo support is adapter- and client-version-specific. VS Code stable user-profile settings and OpenCode JSONC now use comment-preserving, backed-up JSONC transactions; custom VS Code profiles can be selected explicitly with --config-path; Insiders profiles are not auto-detected. The helper is independently buildable from `client-installer/` for development and testing.
+
+Use the installed executable's absolute path in the client's local stdio MCP configuration. Although the MSI adds the directory to the interactive user's PATH, absolute paths remain more reliable for desktop clients that start with a restricted or stale environment.
 
 For the default per-user install, the executable is:
 

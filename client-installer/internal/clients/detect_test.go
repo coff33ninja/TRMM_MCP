@@ -82,7 +82,8 @@ func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
 	cursor := filepath.Join(home, ".cursor", "mcp.json")
 	windsurf := filepath.Join(home, ".codeium", "windsurf", "mcp_config.json")
 	antigravity := filepath.Join(home, ".gemini", "config", "mcp_config.json")
-	for _, path := range []string{claude, cursor, windsurf, antigravity} {
+	vscode := filepath.Join(appData, "Code", "User", "settings.json")
+	for _, path := range []string{claude, cursor, windsurf, antigravity, vscode} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -107,6 +108,7 @@ func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
 		"cursor":         cursor,
 		"windsurf":       windsurf,
 		"antigravity":    antigravity,
+		"vscode-copilot": vscode,
 	} {
 		client := findClient(t, got, id)
 		if !client.Detected {

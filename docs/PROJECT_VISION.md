@@ -101,12 +101,15 @@ The separate Go module `client-installer/` implements opt-in AI-client discovery
 read-only planning and backed-up apply/undo transactions. It is independently
 buildable and does not run inside the core MCP server.
 
-Apply/undo is supported for Claude Code and Codex CLI through their official
-CLIs, and for Claude Desktop, Cursor and Windsurf through JSON configuration
-adapters. OpenCode and VS Code are detected and previewed but remain
-plan-only until safe conflict handling, apply/undo and compatibility tests are
-complete. Client configuration changes require explicit approval and retain
-hash-guarded rollback records. Credentials remain in the protected core config.
+Apply/undo is supported for Claude Code, Codex CLI, Gemini CLI and OpenCode
+through their official CLIs against isolated staging profiles, and for Claude
+Desktop, Cursor, Windsurf and Google Antigravity through guarded JSON
+configuration adapters. VS Code remains detection/plan-only. OpenCode strict
+JSON is supported; JSONC remains preview-only until comment-preserving edits
+are available. CLI apply is gated to the exact tested versions recorded in
+`client-installer/README.md`; unknown versions remain detection-only. Client
+configuration changes require explicit approval and retain hash-guarded
+rollback records. Credentials remain in the protected core config.
 
 ### 3.4 Agent-aware update CLI
 
@@ -297,9 +300,11 @@ Never use a real user's AI configuration as an unbacked test fixture.
 - [x] Inventory the initial client set and their documented MCP registration formats.
 - [x] Implement read-only detection/planning and JSON conflict inspection for Claude Desktop, Cursor and Windsurf.
 - [x] Implement explicit, backed-up apply/undo transactions for those three JSON adapters, including hash-guarded rollback.
-- [x] Add CLI-managed conflict inspection and backed-up registration for Claude Code and Codex CLI through their official CLIs; independently parse Claude JSON and Codex TOML before invoking the CLI.
-- [ ] Add OpenCode and VS Code conflict inspection and safe registration after their CLI overwrite/removal semantics are proven.
-- [ ] Add per-client version-aware tests and clear partial-failure reporting.
+- [x] Add CLI-managed conflict inspection and backed-up registration for Claude Code, Codex CLI, Gemini CLI and OpenCode through their official CLIs; validate all four in isolated disposable profiles and merge only the requested registration.
+- [x] Add OpenCode staged native-CLI registration with isolated-profile apply/inspect/undo tests; strict JSON only, with JSONC remaining preview-only.
+- [ ] Add VS Code conflict inspection and safe registration after its profile and CLI semantics are proven.
+- [x] Add exact tested-version gates and disposable-profile integration tests for Claude Code, Codex CLI, Gemini CLI and OpenCode.
+- [ ] Expand tested client-version ranges and continue validating partial-failure recovery.
 - [ ] Keep manual registration available for unsupported clients.
 
 ### Phase E: Update intelligence and controlled updating

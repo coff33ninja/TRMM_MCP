@@ -17,6 +17,8 @@ import (
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/plan"
 )
 
+var version = "dev"
+
 type detectionReport struct {
 	SchemaVersion int              `json:"schema_version"`
 	Mode          string           `json:"mode"`
@@ -39,8 +41,18 @@ func main() {
 		applyRegistration(os.Args[2:])
 	case "undo":
 		undoRegistration(os.Args[2:])
+	case "status":
+		status(os.Args[2:])
+	case "doctor":
+		doctor(os.Args[2:])
+	case "menu":
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "menu does not accept arguments")
+			os.Exit(2)
+		}
+		showMenu()
 	case "version":
-		fmt.Println("trmm-mcp-setup dev (development build)")
+		fmt.Printf("trmm-mcp-setup %s\n", version)
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -191,11 +203,14 @@ func applyRegistration(args []string) {
 	clientID := fs.String("client", "", "client ID: claude-code, codex-cli, claude-desktop, cursor or windsurf")
 	binary := fs.String("binary", "", "absolute path to trmm-mcp executable")
 	backup := fs.String("backup", "", "absolute path for the transaction backup")
+	configPathOverride := fs.String("config-path", "", "optional absolute client configuration path override (useful for named profiles and testing)")
 	name := fs.String("name", "trmm-mcp", "MCP server name")
 	mode := fs.String("mode", "standalone", "standalone or integrated")
 	permission := fs.String("permission", "", "integrated mode permission: read-only or write-enabled; prompts if omitted")
 	config := fs.String("config", "", "absolute core config path for integrated mode")
 	confirm := fs.Bool("yes", false, "confirm modifying the selected client configuration")
+	acceptLicense := fs.Bool("accept-license", false, "confirm review and acceptance of the MIT License")
+	acknowledgeNotice := fs.Bool("acknowledge-notice", false, "confirm review of the project and installer notice")
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
 	}
@@ -203,8 +218,14 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "apply requires --yes and does not accept positional arguments")
 		os.Exit(2)
 	}
-	if !cliadapter.Supported(*clientID) && *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" && *clientID != "antigravity" {
-		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Gemini CLI, OpenCode, Claude Desktop, Cursor, Windsurf and Google Antigravity")
+	if !cliadapter.Supported(*clientID) && *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" && *clientID != "antigravity" && *clientID != "vscode-copilot" {
+		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Gemini CLI, OpenCode, VS Code, Claude Desktop, Cursor, Windsurf and Google Antigravity")
+		os.Exit(2)
+	}
+	stdinInfo, stdinErr := os.Stdin.Stat()
+	interactive := stdinErr == nil && stdinInfo.Mode()&os.ModeCharDevice != 0
+	if err := requireInstallerAcknowledgements(*acceptLicense, *acknowledgeNotice, interactive, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	detected := clients.NewDetector().DetectAll()
@@ -215,12 +236,16 @@ func applyRegistration(args []string) {
 			break
 		}
 	}
-	if selected == nil || !selected.Detected || len(selected.ConfigPaths) == 0 {
-		fmt.Fprintln(os.Stderr, "selected client or its known configuration target was not detected")
+	if selected == nil || ((!selected.Detected || len(selected.ConfigPaths) == 0) && *configPathOverride == "") {
+		fmt.Fprintln(os.Stderr, "selected client was not detected; use an explicit --config-path for a known custom profile")
 		os.Exit(2)
 	}
 	if *mode != "standalone" && *mode != "integrated" {
 		fmt.Fprintln(os.Stderr, "mode must be standalone or integrated")
+		os.Exit(2)
+	}
+	if *configPathOverride != "" && !filepath.IsAbs(*configPathOverride) {
+		fmt.Fprintln(os.Stderr, "--config-path must be absolute")
 		os.Exit(2)
 	}
 	if *mode == "integrated" && (*config == "" || !filepath.IsAbs(*config)) {
@@ -245,18 +270,30 @@ func applyRegistration(args []string) {
 		serverArgs = []string{"-config", filepath.Clean(*config)}
 	}
 	var result any
-	if cliadapter.Supported(*clientID) {
+	configPath := preferredClientConfigPath(*selected)
+	if *configPathOverride != "" {
+		configPath = filepath.Clean(*configPathOverride)
+	}
+	switch {
+	case *clientID == "vscode-copilot":
+		result, err = configedit.ApplyJSONC(configPath, *backup, *name, *binary, serverArgs, environment, "vscode")
+	case *clientID == "opencode" && strings.EqualFold(filepath.Ext(configPath), ".jsonc"):
+		result, err = configedit.ApplyJSONC(configPath, *backup, *name, *binary, serverArgs, environment, "opencode")
+	case cliadapter.Supported(*clientID):
 		if selected.Executable == "" || len(selected.ConfigPaths) == 0 {
 			fmt.Fprintln(os.Stderr, "selected client CLI or configuration path was not detected")
 			os.Exit(2)
 		}
-		result, err = cliadapter.ApplyWithEnv(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, preferredClientConfigPath(*selected), *backup, *name, *binary, serverArgs, environment)
-	} else {
-		result, err = configedit.ApplyWithEnv(preferredClientConfigPath(*selected), *backup, *name, *binary, serverArgs, environment)
+		result, err = cliadapter.ApplyWithEnv(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, configPath, *backup, *name, *binary, serverArgs, environment)
+	default:
+		result, err = configedit.ApplyWithEnv(configPath, *backup, *name, *binary, serverArgs, environment)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if err := recordRecovery(*clientID, *name, result); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: registration applied, but recovery index could not be saved: %v\n", err)
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -346,6 +383,7 @@ func undoRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	removeRecoveryIndex(*backup)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(result); err != nil {
@@ -360,13 +398,16 @@ func usage() {
 Usage:
   trmm-mcp-setup detect [--json]
   trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--permission read-only|write-enabled] [--config PATH] [--json]
-  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf|antigravity> --binary PATH --backup PATH --yes [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--name NAME]
+  trmm-mcp-setup apply --client <claude-code|codex-cli|gemini-cli|opencode|vscode-copilot|claude-desktop|cursor|windsurf|antigravity> --binary PATH --backup PATH --yes [--config-path PATH] [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--name NAME] [--accept-license] [--acknowledge-notice]
   trmm-mcp-setup undo --backup PATH
+  trmm-mcp-setup status [--client ID|all] [--name NAME] [--json]
+  trmm-mcp-setup doctor [--binary PATH] [--name NAME] [--json]
+  trmm-mcp-setup menu
   trmm-mcp-setup version
   trmm-mcp-setup help
 
-detect and plan are read-only. Integrated plan previews default to read-only unless --permission is supplied. Integrated apply asks for read-only or write-enabled permission unless --permission is supplied; non-interactive runs must pass it explicitly. apply also requires --yes and a separate backup path.
+menu opens the interactive documentation and setup information menu. detect and plan are read-only. Integrated plan previews default to read-only unless --permission is supplied. Integrated apply asks for read-only or write-enabled permission unless --permission is supplied; non-interactive runs must pass it explicitly. apply also requires --yes and a separate backup path. Interactive apply displays the MIT License and project notice and asks for separate acknowledgements; non-interactive apply requires --accept-license and --acknowledge-notice.
 undo restores only when the configuration has not changed since apply.
-Apply/undo support Claude Code, Codex CLI, Gemini CLI and OpenCode through staged official CLIs, plus Claude Desktop, Cursor, Windsurf and Google Antigravity JSON configs. CLI transactions use exact config snapshots and refuse rollback after subsequent edits. Gemini and OpenCode npm command shims are resolved to direct executable invocations; arbitrary shell shims are refused.
+Apply/undo support Claude Code, Codex CLI, Gemini CLI and strict-JSON OpenCode through staged official CLIs; OpenCode JSONC and VS Code user settings use comment-preserving JSONC transactions; Claude Desktop, Cursor, Windsurf and Google Antigravity use guarded JSON transactions. CLI transactions use exact config snapshots and refuse rollback after subsequent edits. Gemini and OpenCode npm command shims are resolved to direct executable invocations; arbitrary shell shims are refused.
 `) + "\n")
 }

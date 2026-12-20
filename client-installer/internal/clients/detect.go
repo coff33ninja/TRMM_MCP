@@ -143,8 +143,9 @@ func (d Detector) DetectAll() []Client {
 		{
 			ID:           "vscode-copilot",
 			Name:         "VS Code with GitHub Copilot",
-			SupportLevel: "cli-managed",
-			Notes:        []string{"The code CLI can add a server to the active user profile; portable Copilot CLI configuration is a separate target."},
+			SupportLevel: "file-managed",
+			ConfigPaths:  []string{vscodeSettingsConfig(d.GOOS, home, configHome, d.AppData)},
+			Notes:        []string{"The stable VS Code user profile stores MCP servers in settings.json under mcp.servers. The JSONC editor preserves comments and unrelated settings; custom profiles and Insiders are not modified automatically."},
 		},
 		{
 			ID:           "claude-desktop",
@@ -220,6 +221,20 @@ func (d Detector) DetectAll() []Client {
 		}
 	}
 	return clients
+}
+
+func vscodeSettingsConfig(goos, home, configHome, appData string) string {
+	switch goos {
+	case "windows":
+		if appData == "" {
+			appData = filepath.Join(home, "AppData", "Roaming")
+		}
+		return filepath.Join(appData, "Code", "User", "settings.json")
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "Code", "User", "settings.json")
+	default:
+		return filepath.Join(configHome, "Code", "User", "settings.json")
+	}
 }
 
 func claudeDesktopConfig(goos, home, configHome string) string {

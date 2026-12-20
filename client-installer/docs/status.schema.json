@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/coff33ninja/TRMM_MCP/blob/main/client-installer/docs/status.schema.json",
+  "title": "trmm-mcp-setup registration status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "server_name", "registrations", "recovery_directory", "recovery_backups", "notice"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "server_name": { "type": "string", "minLength": 1 },
+    "recovery_directory": { "type": "string" },
+    "recovery_backups": { "type": "array", "items": { "type": "string" } },
+    "notice": { "type": "string" },
+    "registrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["client_id", "client_name", "detected", "config_path", "config_exists", "status"],
+        "properties": {
+          "client_id": { "type": "string", "minLength": 1 },
+          "client_name": { "type": "string", "minLength": 1 },
+          "detected": { "type": "boolean" },
+          "config_path": { "type": "string" },
+          "server_config_path": { "type": "string" },
+          "config_exists": { "type": "boolean" },
+          "status": { "enum": ["not-registered", "managed", "broken-command", "name-conflict", "invalid-config", "unreadable", "unsafe-target", "invalid-registration", "broken-config"] },
+          "command": { "type": "string" },
+          "arguments": { "type": "array", "items": { "type": "string" } },
+          "environment_keys": { "type": "array", "items": { "type": "string" } },
+          "write_permission": { "enum": ["write-enabled", "read-only", "invalid-value"] },
+          "command_exists": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "recovery": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,7 +17,7 @@ func TestBuildCLIPlans(t *testing.T) {
 		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", Version: "0.146.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "config.toml")}},
 		{ID: "opencode", Name: "OpenCode", Detected: true, Executable: "opencode.cmd", SupportLevel: "cli-managed", Version: "2.6.4", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "opencode.json")}},
 		{ID: "gemini-cli", Name: "Gemini CLI", Detected: true, Executable: "gemini.cmd", SupportLevel: "cli-managed", Version: "0.74.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "settings.json")}},
-		{ID: "vscode-copilot", Name: "VS Code", Detected: true, Executable: "code.cmd", SupportLevel: "cli-managed"},
+		{ID: "vscode-copilot", Name: "VS Code", Detected: true, Executable: "code.cmd", SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(t.TempDir(), "settings.json")}},
 	}
 	report, err := Build(Request{BinaryPath: binary, Clients: detected})
 	if err != nil {
@@ -38,15 +37,14 @@ func TestBuildCLIPlans(t *testing.T) {
 			t.Errorf("%s action = %q", item.ClientID, item.Action)
 		}
 		if item.ClientID == "vscode-copilot" {
-			if len(item.Arguments) != 2 || item.Arguments[0] != "--add-mcp" {
-				t.Fatalf("unexpected VS Code arguments: %#v", item.Arguments)
+			if item.Method != "jsonc-file" || item.ConfigPath == "" || item.ConflictCheck != "performed" {
+				t.Fatalf("unexpected VS Code JSONC plan: %#v", item)
 			}
-			var config map[string]any
-			if err := json.Unmarshal([]byte(item.Arguments[1]), &config); err != nil {
-				t.Fatalf("VS Code JSON payload is invalid: %v", err)
-			}
-			if config["name"] != "trmm-mcp" || config["type"] != "stdio" || config["command"] != binary {
-				t.Errorf("unexpected VS Code config payload: %#v", config)
+			mcp := item.ConfigSnippet["mcp"].(map[string]any)
+			servers := mcp["servers"].(map[string]any)
+			entry := servers["trmm-mcp"].(map[string]any)
+			if entry["type"] != "stdio" || entry["command"] != binary {
+				t.Errorf("unexpected VS Code registration: %#v", entry)
 			}
 			continue
 		}
@@ -303,5 +301,25 @@ func TestBuildPlanKeepsUnverifiedCLIAtDetectionOnly(t *testing.T) {
 	}
 	if len(report.Plans) != 1 || report.Plans[0].Action != "detection-only" || report.Plans[0].ConflictCheck != "not-run" {
 		t.Fatalf("unverified CLI received an apply plan: %#v", report.Plans)
+	}
+}
+
+func TestBuildOpenCodeJSONCPlanUsesCommentPreservingAdapter(t *testing.T) {
+	binary := testBinary(t)
+	config := filepath.Join(t.TempDir(), "opencode.jsonc")
+	if err := os.WriteFile(config, []byte("{\n // retain me\n \"mcp\": {\"servers\": {},},\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Build(Request{BinaryPath: binary, Clients: []clients.Client{{ID: "opencode", Name: "OpenCode", Detected: true, SupportLevel: "cli-managed", ConfigPaths: []string{config}, ExistingConfigPaths: []string{config}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := report.Plans[0]
+	if item.Method != "jsonc-file" || item.ConfigPath != config || item.Action != "would-register" || item.ConflictCheck != "performed" {
+		t.Fatalf("unexpected OpenCode JSONC plan: %#v", item)
+	}
+	entry := item.ConfigSnippet["mcp"].(map[string]any)["servers"].(map[string]any)["trmm-mcp"].(map[string]any)
+	if entry["type"] != "local" {
+		t.Fatalf("wrong OpenCode entry: %#v", entry)
 	}
 }

@@ -1,6 +1,7 @@
 package configedit
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -231,5 +232,40 @@ func TestAtomicReplaceCheckedPreservesLastMomentConcurrentEdit(t *testing.T) {
 	current, readErr := os.ReadFile(path)
 	if readErr != nil || string(current) != `{"external":true}` {
 		t.Fatalf("concurrent edit was overwritten: %s err=%v", current, readErr)
+	}
+}
+
+func TestApplyAndUndoPreservesUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "client.json")
+	backup := filepath.Join(dir, "backup.json")
+	binary := testExecutable(t)
+	original := append([]byte{0xef, 0xbb, 0xbf}, []byte("{\n  \"other\": 1\n}\n")...)
+	if err := os.WriteFile(config, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Apply(config, backup, "trmm-mcp", binary, []string{"-standalone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "applied" {
+		t.Fatalf("status=%s", result.Status)
+	}
+	updated, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(updated, []byte{0xef, 0xbb, 0xbf}) {
+		t.Fatal("apply removed UTF-8 BOM")
+	}
+	if _, err := Undo(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(restored, original) {
+		t.Fatal("undo did not restore exact BOM-prefixed original")
 	}
 }

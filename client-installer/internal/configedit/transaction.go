@@ -93,6 +93,7 @@ func ApplyWithEnv(path, backupPath, name, command string, args []string, env map
 	if readErr != nil && !os.IsNotExist(readErr) {
 		return ApplyResult{}, readErr
 	}
+	parseOriginal := trimUTF8BOM(original)
 	mode := os.FileMode(0o600)
 	if exists {
 		info, err := os.Stat(path)
@@ -100,13 +101,13 @@ func ApplyWithEnv(path, backupPath, name, command string, args []string, env map
 			return ApplyResult{}, err
 		}
 		mode = info.Mode().Perm()
-		if err := rejectDuplicateKeys(original); err != nil {
+		if err := rejectDuplicateKeys(parseOriginal); err != nil {
 			return ApplyResult{}, err
 		}
 	}
 	root := map[string]json.RawMessage{}
 	if exists {
-		if err := json.Unmarshal(original, &root); err != nil || root == nil {
+		if err := json.Unmarshal(parseOriginal, &root); err != nil || root == nil {
 			if err == nil {
 				err = fmt.Errorf("top-level JSON value must be an object")
 			}
@@ -141,6 +142,9 @@ func ApplyWithEnv(path, backupPath, name, command string, args []string, env map
 		return ApplyResult{}, err
 	}
 	updated = append(updated, '\n')
+	if exists && bytes.HasPrefix(original, []byte{0xef, 0xbb, 0xbf}) {
+		updated = append([]byte{0xef, 0xbb, 0xbf}, updated...)
+	}
 	sum := sha256.Sum256(updated)
 	tx := Transaction{
 		SchemaVersion: 1, ConfigPath: path, BackupPath: backupPath,

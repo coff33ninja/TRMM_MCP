@@ -1,6 +1,6 @@
 # AI Client Installer Specification
 
-Status: implemented for Claude Code, Codex CLI, Gemini CLI, OpenCode, Claude Desktop, Cursor, Windsurf and Google Antigravity. All four CLI adapters use isolated staged native-CLI execution and merge only the validated registration into the latest live document. OpenCode JSONC remains detection/plan-only pending comment-preserving edit support. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace-level scope remains opt-in and not automatic. The separate installer remains opt-in; the core MCP server never modifies client configuration.
+Status: implemented for Claude Code, Codex CLI, Gemini CLI, OpenCode, Claude Desktop, Cursor, Windsurf and Google Antigravity. All four CLI adapters use isolated staged native-CLI execution and merge only the validated registration into the latest live document. OpenCode JSONC remains detection/plan-only pending comment-preserving edit support. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace-level scope remains opt-in and not automatic. The helper is bundled with Windows MSI releases, but invoking it and applying client registrations remain explicit, opt-in user actions. The core MCP server never modifies client configuration.
 
 ## 1. Purpose
 
@@ -31,9 +31,11 @@ Proposed repository layout:
     docs/
 ```
 
-The installer is a separate executable and module. It may be shipped alongside
-the core binary in MSI/DEB/RPM packages later, but it must remain independently
-buildable and testable. The core server never edits AI-client configuration.
+The installer is a separate executable and module. Its architecture-matched
+Windows executable is bundled alongside the core binary in both MSI variants,
+while remaining independently buildable and testable. Linux DEB/RPM and macOS
+packages do not currently bundle it. The core server never edits AI-client
+configuration.
 
 Working CLI name: `trmm-mcp-setup`. This is provisional until product naming
 is settled.
@@ -94,7 +96,7 @@ directory after backup creation, replacement and removal. Windows
 10. **Report partial failure:** one client failing must not prevent successful
     work with other clients. Return per-client status and a safe recovery step.
 
-Implemented for Claude Desktop, Cursor, Windsurf and Google Antigravity: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. Claude Code, Codex CLI, Gemini CLI and OpenCode have backed-up apply/undo adapters using their official native CLIs and isolated profile overrides. The installer independently inspects Claude's user-scope JSON and Codex's `mcp_servers` TOML table before invoking the CLI; an existing different entry is a hard conflict. This independent check is required because the installed Codex CLI accepts a repeated name and can replace the prior entry. CLI transactions snapshot the latest live config immediately before commit, store a post-change hash and refuse undo after later edits. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are used only for temporary staging profiles during apply. OpenCode and Gemini CLI now use staged native-CLI apply/undo. OpenCode's strict JSON config is supported; JSONC is detected but remains preview-only to avoid dropping comments. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace scope remains outside automatic apply. JSON formatting is normalized on file-adapter apply; exact original bytes are restored on undo.
+Implemented for Claude Desktop, Cursor, Windsurf and Google Antigravity: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. Claude Code, Codex CLI, Gemini CLI and OpenCode have backed-up apply/undo adapters using their official native CLIs and isolated profile overrides. The installer independently inspects Claude's user-scope JSON and Codex's `mcp_servers` TOML table before invoking the CLI; an existing different entry is a hard conflict. This independent check is required because the installed Codex CLI accepts a repeated name and can replace the prior entry. CLI transactions snapshot the latest live config immediately before commit, store a post-change hash and refuse undo after later edits. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME` and `OPENCODE_CONFIG_DIR` are used only for temporary staging profiles during apply. OpenCode and Gemini CLI now use staged native-CLI apply/undo. OpenCode strict JSON continues to use its staged native CLI; `opencode.jsonc` uses a comment-preserving JSONC transaction when selected. VS Code stable user-profile `settings.json` is now an explicit JSONC file adapter under `mcp.servers`; custom profiles can be targeted explicitly with --config-path; Insiders profiles are not auto-detected. The JSONC editor preserves comments and unrelated bytes, supports trailing commas, rejects duplicate keys and malformed documents, and uses the shared transaction backup, atomic replacement and hash-guarded undo. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace scope remains outside automatic apply. Ordinary JSON file-adapter apply normalizes JSON formatting; exact original bytes are restored on undo.
 
 ## 4. CLI contract
 
@@ -102,14 +104,13 @@ Implemented commands:
 
 - `trmm-mcp-setup detect [--json]`: list detected clients, executable paths, configuration locations, detected CLI versions and compatibility status. Read-only; Claude Code and Codex CLI are queried only with `--version`, no client UI is opened, and no configuration is changed.
 - `trmm-mcp-setup plan [--client ID|all] [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--json]`: print a deterministic read-only plan. Integrated plans default to read-only and include the explicit `TRMM_ALLOW_WRITE` value for each supported adapter. No API credentials or other secrets are emitted.
-- `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --permission read-only|write-enabled --backup PATH --yes`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit. Interactive integrated apply asks for the permission choice when omitted; non-interactive apply requires it explicitly and defaults to no elevation.
+- `trmm-mcp-setup apply --client ID --binary PATH --mode MODE --config PATH --permission read-only|write-enabled --backup PATH --yes [--config-path PATH]`: apply a reviewed file-adapter or supported native-CLI plan. `--yes` is mandatory and the transaction backup path must be explicit. `--config-path` is an optional absolute override for an explicitly selected profile or isolated test target. Interactive integrated apply asks for the permission choice when omitted; non-interactive apply requires it explicitly and defaults to no elevation.
 - `trmm-mcp-setup undo --backup PATH`: restore only when the target still matches the post-apply hash recorded in the transaction.
+- `trmm-mcp-setup status [--client ID|all] [--name NAME] [--json]`: inspect actual registrations, executable reachability, permission overrides and indexed transaction recovery backups. Environment values are redacted.
+- `trmm-mcp-setup doctor [--binary PATH] [--name NAME] [--json]`: diagnose helper/server executables, client CLI compatibility, configuration readability/writability and JSON/JSONC/TOML syntax, unsafe paths, conflicts and missing commands. It is read-only and returns machine-readable diagnostic codes and remediation.
 - `trmm-mcp-setup version`: print the setup utility version.
 
-Planned, not yet implemented:
-
-- `trmm-mcp-setup status [--json]`: compare managed registrations with the actual client configuration and executable path.
-- `trmm-mcp-setup doctor [--json]`: validate executable paths, client config syntax, permissions, duplicate names and MCP command reachability.
+All command JSON reports include a schema version and stable client IDs where applicable. Status and doctor do not modify client configuration. `doctor` exits non-zero when blocking errors are found.
 
 JSON output, where supported, must include a schema version, stable client IDs, explicit status values, warnings and machine-readable remediation steps. Do not put secrets in plans, logs or JSON output.
 
@@ -175,27 +176,27 @@ methods for one client without a documented reason.
 
 ## 7. Initial client support matrix
 
-The first implementation should target a small, useful set. The support level
-is per adapter, not a blanket claim that every version of a client works.
+The initial client matrix is implemented. Support remains adapter- and version-specific, not a blanket claim that every version of a client works.
 
 | Client | Initial strategy | Scope | Notes |
 |---|---|---|---|
 | Claude Code | Official CLI adapter | User | Prefer `claude mcp add/list/remove`; validate installed CLI syntax and version. |
 | Codex CLI | Official CLI adapter, TOML fallback | User | `~/.codex/config.toml`; preserve unrelated TOML settings. |
-| OpenCode | Staged official CLI adapter | Global/user | Current config uses `mcp.servers`; `OPENCODE_CONFIG_DIR` isolates global config. Strict JSON `opencode.json` is supported; JSONC remains detection-only until comment-preserving edits are implemented. |
+| OpenCode | Staged official CLI for strict JSON; comment-preserving JSONC file adapter for `opencode.jsonc` | Global/user | Current config uses `mcp.servers`; `OPENCODE_CONFIG_DIR` isolates global config during CLI staging. JSONC edits preserve comments and unrelated content and use guarded transactions. |
 | Gemini CLI | Staged official CLI adapter | User | `GEMINI_CLI_HOME` isolates `~/.gemini/settings.json`; native `gemini mcp add --scope user`. |
-| VS Code + Copilot | Official `code --add-mcp` or profile flow | User | Editor-managed profile config is distinct from Copilot CLI portable config. |
+| VS Code + Copilot | Comment-preserving JSONC file adapter | Stable user profile | Edits `Code/User/settings.json` under `mcp.servers`; custom profiles, Insiders and portable Copilot CLI config are separate targets and are not changed automatically. |
 | Claude Desktop | JSON file adapter | User | Windows `%APPDATA%/Claude/claude_desktop_config.json`; platform paths from official docs. |
 | Cursor | JSON file adapter | Global/user | Global `~/.cursor/mcp.json`; workspace config is opt-in only. |
 | Windsurf | JSON file adapter | User | `~/.codeium/windsurf/mcp_config.json`. |
 | Google Antigravity | JSON file adapter | Global/user | `~/.gemini/config/mcp_config.json`; workspace `.agents/mcp_config.json` is not changed automatically. |
 
-The implemented plan preview emits client-native argument forms only for
-adapters whose plan/apply path is enabled: Claude Code uses
-`claude mcp add --transport stdio --scope user`, Codex CLI uses
-`codex mcp add`, and VS Code previews `code --add-mcp` with its documented JSON
-payload. OpenCode uses `opencode mcp add --global`; Gemini CLI uses `gemini mcp add --scope user --transport stdio`. Both commands have passed isolated-profile apply/inspect/undo tests at the exact versions listed above. The preview is not an apply operation and does not
-modify configuration.
+The implemented plan preview emits client-native argument forms for the
+staged CLI adapters: Claude Code uses `claude mcp add --transport stdio --scope
+user`, Codex CLI uses `codex mcp add`, OpenCode strict JSON uses
+`opencode mcp add --global`, and Gemini CLI uses `gemini mcp add --scope user
+--transport stdio`. VS Code and OpenCode JSONC show a JSONC file-adapter preview
+for the stable user config target. The preview is not an apply operation and
+does not modify configuration.
 
 On Windows, some clients expose `.cmd` launch shims. The current CLI apply
 runner requires a native executable and refuses `.cmd`/`.bat` shims rather than
@@ -204,9 +205,11 @@ encoder is required before adding shim-based adapters.
 
 ### Later adapters, detection-only until tested
 
-- Gemini CLI: `~/.gemini/settings.json`; the `GEMINI_CLI_HOME` environment
-  variable provides a documented isolated user profile for staged native CLI
-  registration. The adapter remains preview-only until real-client tests pass.
+The Gemini CLI adapter is implemented and enabled for its exact tested version
+(`0.74.1`) through the staged native-CLI flow described above. It is no longer
+a later/preview adapter. Future Gemini versions remain detection-only until
+they pass the disposable-profile test suite.
+
 - GitHub Copilot CLI: `~/.copilot/mcp-config.json` or
   `COPILOT_HOME/mcp-config.json`.
 - Cline and Roo Code: extension-managed settings and version-specific paths.
@@ -273,7 +276,8 @@ Instead perform a three-way comparison and require human resolution.
 - `go test ./internal/cliadapter -run TestRealCLIApplyUndoInDisposableProfiles`
   runs opt-in integration tests when `TRMM_TEST_CLAUDE_PATH` and
   `TRMM_TEST_CODEX_PATH` identify native CLI executables. The tests redirect
-  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to disposable temporary profiles.
+  `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME` and
+  `OPENCODE_CONFIG_DIR` to disposable temporary profiles.
 - No tests may edit the maintainer's real AI-client configuration.
 
 ## 11. Delivery phases
@@ -284,8 +288,10 @@ Instead perform a three-way comparison and require human resolution.
 4. Deterministic dry-run plans and conflict reporting.
 5. One adapter at a time: CLI-managed clients first, then file-managed clients.
 6. Apply/undo transactions and disposable-profile integration tests.
-7. Package the installer separately and expose a clear optional install action
-   from the main product installer.
+7. Bundle the architecture-matched Windows helper executable in both MSI
+   variants while retaining the separate Go module for development and tests.
+   MSI installation itself does not silently modify AI-client configuration;
+   registration remains an explicit helper operation.
 8. Add new clients only through documented adapters and compatibility tests.
 
 ## 12. Official references

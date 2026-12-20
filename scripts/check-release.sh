@@ -24,6 +24,14 @@ if ! grep -Fqx "## [$tag_version]" CHANGELOG.md &&    ! grep -Fq "## [$tag_versi
   exit 1
 fi
 
+if [[ "$tag_version" != *-* ]]; then
+  readiness_file="docs/STABLE_RELEASE_READINESS.md"
+  if [[ ! -f "$readiness_file" ]] || ! grep -Fqx "Status: READY" "$readiness_file"; then
+    echo "stable release blocked: $readiness_file must contain the exact line 'Status: READY' after the final audit." >&2
+    exit 1
+  fi
+fi
+
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "release source tree is not clean." >&2
   git status --short >&2

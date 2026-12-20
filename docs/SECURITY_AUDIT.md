@@ -284,25 +284,30 @@ staged registrations, merge into the latest live document and commit through
 displaced-version verification. All four CLI-managed clients passed real
 isolated-profile apply/inspect/undo tests at their pinned versions. OpenCode
 JSONC remains preview-only pending comment-preserving edits; non-Linux Unix
-retains an optimistic check/rename fallback. Finding 7 remains **PARTIAL**
-pending native Linux CI and the remaining platform-specific guarantees.
+retains an optimistic check/rename fallback. Finding 7 remains **PARTIAL**: the native Linux CI run now validates the
+Linux replacement path, but OpenCode JSONC remains preview-only and non-Linux
+Unix retains an optimistic check/rename fallback.
 
 Finding 8 is **COMPLETE**: Windows transaction paths compare case-insensitively
 and a native Windows undo regression test covers alternate casing. Finding 9
-is **IMPLEMENTED; CI VALIDATION PENDING**: Unix backup creation, replacement
-and removal sync the containing directory. Finding 10 is **COMPLETE**: both
-Windows replacement paths preserve the existing target DACL and fail closed;
-native tests verified a custom ACE survives replacement. Finding 11 is
-**COMPLETE FOR THE TESTED VERSIONS**: Claude Code `2.1.332`, Codex CLI
-`0.146.1`, Gemini CLI `0.74.1` and OpenCode `2.6.4` passed real executable apply/inspect/undo tests in disposable profiles.
-Other versions remain detection-only until independently tested.
+is **COMPLETE**: Unix backup creation, replacement and removal sync the
+containing directory, and the successful Linux CI run executes the native
+test suite. Finding 10 is **COMPLETE**: both Windows replacement paths preserve
+the existing target DACL and fail closed; native tests verified a custom ACE
+survives replacement. Finding 11 is **COMPLETE FOR THE TESTED VERSIONS**:
+Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI `0.74.1` and
+OpenCode `2.6.4` passed real executable apply/inspect/undo tests in disposable
+profiles. Other versions remain detection-only until independently tested.
 
-KUSANAGI Windows amd64 installer-module `go test -count=1 ./...` passed,
-including the opt-in real-client tests. Linux amd64 test binaries for the
-configedit, cliadapter and filelock packages cross-compiled successfully.
-Native Linux directory-fsync execution and root-module CI for this uncommitted
-batch remain pending. Findings 12-14 remain
-open; no stable-release approval is implied.
+The GitHub CI run `50679683190` completed successfully for commit
+`9515adf04add9ce7abc786afdbdb2666b24aeb7b`, including native Linux tests,
+race detection, vet, vulnerability scanning, Windows/macOS validation and
+development-prerelease publication. The primary Windows AMD64 MSI for
+`v0.1.0-rc.2.dev.38.1` was downloaded and its SHA-256 matched both the
+published release digest and `checksums.txt`. The separate
+`trmm-mcp-setup` helper was built and tested by CI but is not uploaded as a
+release asset; it must be built from the source module when needed. Findings
+12-14 remain open; no stable-release approval is implied.
 
 
 ### 2026-12-20: Staged CLI adapter implementation update
@@ -320,5 +325,22 @@ tests passed for Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI
 OpenCode JSONC remains preview-only until comment-preserving edits are
 implemented. Google Antigravity uses the guarded JSON file adapter for its
 documented global MCP config; workspace-level scope remains outside automatic
-apply. Finding 7 remains **PARTIAL** pending native Linux CI validation and
-remaining platform-specific replacement guarantees.
+apply. Finding 7 remains **PARTIAL** after native Linux CI validation; OpenCode JSONC
+remains preview-only and non-Linux Unix retains an optimistic check/rename
+fallback.
+
+
+## 2026-12-21 release controls and installer completion
+
+The latest implementation addendum in audit-report.md supersedes earlier open/partial notes for findings 12–14. Stable-release reviewer gating, publication serialization and immutable Action references are now configured and locally validated. Finding 7 remains partial only for non-Linux Unix fallback replacement semantics and changes made through already-open external writers; VS Code and OpenCode JSONC are no longer preview-only.
+
+The stable-release GitHub Environment requires reviewer approval and disables administrator bypass. The current repository has one collaborator, its owner, who is configured as reviewer; self-review is allowed. The active version-tag ruleset blocks update and deletion of refs/tags/v* with no bypass actors. Release publishers share a non-cancelling concurrency group, and all workflow Actions are pinned to verified full SHAs.
+
+Stable tags are blocked by scripts/check-release.sh until the final readiness document is marked READY. The marker remains NOT READY until full CI completes on the final reviewed commit and the final audit is reconciled against that evidence. Code signing is intentionally deferred until after the first stable release.
+
+
+## Installer legal and operator onboarding
+
+The Windows MSI uses the repository MIT LICENSE as its Windows Installer license text and includes an acceptance control in the interactive welcome dialog. The package also installs the current changelog, project identity/permission notice, project overview, Windows guide, client-installer guide and security audit. A Start Menu shortcut opens the helper's interactive documentation menu.
+
+Before client-registration apply, the helper separately requires acknowledgement of the MIT License and the project/installer notice. Non-interactive apply must provide both explicit acknowledgement flags in addition to the existing mutation confirmation. Declining either acknowledgement stops before configuration changes. Read-only detection, planning, status and diagnostics do not require acceptance. Silent MSI deployments do not display the EULA dialog; administrators must review the same license and notice before deploying silently.
