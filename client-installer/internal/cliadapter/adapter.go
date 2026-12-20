@@ -29,8 +29,33 @@ type Runner interface {
 
 type ExecRunner struct{}
 
-func (ExecRunner) Run(ctx context.Context, executable string, args ...string) ([]byte, []byte, error) {
+type EnvironmentRunner interface {
+	RunWithEnv(ctx context.Context, executable string, environment map[string]string, args ...string) ([]byte, []byte, error)
+}
+
+func (r ExecRunner) Run(ctx context.Context, executable string, args ...string) ([]byte, []byte, error) {
+	return r.RunWithEnv(ctx, executable, nil, args...)
+}
+
+func (ExecRunner) RunWithEnv(ctx context.Context, executable string, environment map[string]string, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, executable, args...)
+	if len(environment) > 0 {
+		merged := make(map[string]string)
+		for _, item := range os.Environ() {
+			key, value, ok := strings.Cut(item, "=")
+			if ok {
+				merged[key] = value
+			}
+		}
+		for key, value := range environment {
+			merged[key] = value
+		}
+		cmd.Env = make([]string, 0, len(merged))
+		for key, value := range merged {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+		sort.Strings(cmd.Env)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -60,14 +85,15 @@ type Result struct {
 }
 
 func Supported(id string) bool {
-	return id == "claude-code" || id == "codex-cli"
+	definition, ok := Lookup(id)
+	return ok && definition.ApplyEnabled
 }
 
 func BuildAddArgs(id, name, binary string, serverArgs []string) ([]string, error) {
 	return BuildAddArgsWithEnv(id, name, binary, serverArgs, nil)
 }
 
-func BuildAddArgsWithEnv(id, name, binary string, serverArgs []string, env map[string]string) ([]string, error) {
+func buildAddArgsForClient(id, name, binary string, serverArgs []string, env map[string]string) ([]string, error) {
 	if !validName(name) || !filepath.IsAbs(binary) {
 		return nil, fmt.Errorf("server name and absolute binary path are required")
 	}
@@ -88,11 +114,67 @@ func BuildAddArgsWithEnv(id, name, binary string, serverArgs []string, env map[s
 		for _, key := range keys {
 			args = append(args, "--env", key+"="+env[key])
 		}
+	case "gemini-cli":
+		for _, key := range keys {
+			args = append(args, "--env", key+"="+env[key])
+		}
+		args = append(args, "--scope", "user", "--transport", "stdio", name, binary)
+		if len(serverArgs) > 0 {
+			args = append(args, "--")
+		}
+		return append(args, serverArgs...), nil
+	case "opencode":
+		for _, key := range keys {
+			args = append(args, "--env", key+"="+env[key])
+		}
+		args = append(args, name, "--global", "--", binary)
+		return append(args, serverArgs...), nil
 	default:
 		return nil, fmt.Errorf("CLI registration is not supported for client %q", id)
 	}
 	args = append(args, "--", binary)
 	return append(args, serverArgs...), nil
+}
+
+func BuildAddArgsWithEnv(id, name, binary string, serverArgs []string, env map[string]string) ([]string, error) {
+	adapter, ok := AdapterFor(id)
+	if !ok {
+		return nil, fmt.Errorf("CLI registration is not supported for client %q", id)
+	}
+	return adapter.BuildAddArgs(name, binary, serverArgs, env)
+}
+
+// resolveCLIInvocation converts package-manager command shims into direct
+// executable invocations without passing arguments through a shell. Gemini CLI
+// on Windows is distributed as a .cmd shim around node.exe and gemini.js.
+func resolveCLIInvocation(id, cliPath string) (string, []string, error) {
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(cliPath), ".cmd") {
+		base := filepath.Dir(cliPath)
+		switch id {
+		case "gemini-cli":
+			entrypoint := filepath.Join(base, "node_modules", "@google", "gemini-cli", "bundle", "gemini.js")
+			if err := regularFile(entrypoint); err != nil {
+				return "", nil, fmt.Errorf("Gemini CLI entrypoint is unavailable beside its command shim: %w", err)
+			}
+			nodePath, err := exec.LookPath("node")
+			if err != nil {
+				return "", nil, fmt.Errorf("Node.js runtime required by Gemini CLI was not found: %w", err)
+			}
+			return nodePath, []string{entrypoint}, nil
+		case "opencode":
+			entrypoint := filepath.Join(base, "node_modules", "@opencode", "cli", "bin", "opencode.exe")
+			if err := regularFile(entrypoint); err != nil {
+				return "", nil, fmt.Errorf("OpenCode executable is unavailable beside its command shim: %w", err)
+			}
+			return entrypoint, nil, nil
+		default:
+			return "", nil, fmt.Errorf("refusing shell-based CLI shim %q; only verified direct invocations are supported", filepath.Ext(cliPath))
+		}
+	}
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(cliPath), ".bat") {
+		return "", nil, fmt.Errorf("refusing shell-based CLI shim %q", filepath.Ext(cliPath))
+	}
+	return cliPath, nil, nil
 }
 
 func Apply(ctx context.Context, runner Runner, id, cliPath, configPath, backupPath, name, binary string, serverArgs []string) (Result, error) {
@@ -103,10 +185,12 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	if runner == nil {
 		return Result{}, fmt.Errorf("CLI runner is required")
 	}
-	if !Supported(id) {
+	adapter, supported := AdapterFor(id)
+	if !supported {
 		return Result{}, fmt.Errorf("CLI registration is not supported for client %q", id)
 	}
-	args, err := BuildAddArgsWithEnv(id, name, binary, serverArgs, env)
+	definition := adapter.Definition()
+	args, err := adapter.BuildAddArgs(name, binary, serverArgs, env)
 	if err != nil {
 		return Result{}, err
 	}
@@ -117,13 +201,14 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	if samePath(configPath, backupPath) {
 		return Result{}, fmt.Errorf("backup path must differ from client configuration")
 	}
-	if runtime.GOOS == "windows" {
-		ext := strings.ToLower(filepath.Ext(cliPath))
-		if ext == ".cmd" || ext == ".bat" {
-			return Result{}, fmt.Errorf("refusing shell-based CLI shim %q; a native executable is required", ext)
-		}
-	}
 	if err := regularFile(cliPath); err != nil {
+		return Result{}, fmt.Errorf("client CLI: %w", err)
+	}
+	executablePath, commandPrefix, err := resolveCLIInvocation(id, cliPath)
+	if err != nil {
+		return Result{}, fmt.Errorf("client CLI invocation: %w", err)
+	}
+	if err := regularFile(executablePath); err != nil {
 		return Result{}, fmt.Errorf("client CLI: %w", err)
 	}
 	if err := regularFile(binary); err != nil {
@@ -137,11 +222,11 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 		return Result{}, err
 	}
 	defer func() { _ = release() }()
-	original, existed, mode, err := snapshot(configPath)
+	original, existed, originalMode, err := snapshot(configPath)
 	if err != nil {
 		return Result{}, err
 	}
-	inspection, reason, err := InspectWithEnv(id, configPath, name, binary, serverArgs, env)
+	inspection, reason, err := adapter.Inspect(configPath, name, binary, serverArgs, env)
 	if err != nil {
 		return Result{}, fmt.Errorf("cannot safely inspect existing registration: %w", err)
 	}
@@ -151,8 +236,10 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	if inspection == "conflict" {
 		return Result{}, fmt.Errorf("%s", reason)
 	}
+
 	versionCtx, versionCancel := context.WithTimeout(ctx, 5*time.Second)
-	versionOutput, versionStderr, versionErr := runner.Run(versionCtx, cliPath, "--version")
+	versionArgs := append(append([]string(nil), commandPrefix...), "--version")
+	versionOutput, versionStderr, versionErr := runner.Run(versionCtx, executablePath, versionArgs...)
 	versionCancel()
 	if versionErr != nil {
 		message := strings.TrimSpace(string(versionStderr))
@@ -165,77 +252,228 @@ func ApplyWithEnv(ctx context.Context, runner Runner, id, cliPath, configPath, b
 	if err != nil {
 		return Result{}, err
 	}
-	if !clients.IsSupportedVersion(id, version) {
-		minimum, maximum, _ := clients.SupportedVersionRange(id)
-		return Result{}, fmt.Errorf("%s CLI version %s is outside the tested compatibility range %s..%s; refusing to modify client configuration", id, version, minimum, maximum)
+	minimum, maximum, rangeKnown := clients.SupportedVersionRange(id)
+	if !rangeKnown || definition.MinimumVersion == "" || definition.MaximumVersion == "" ||
+		minimum != definition.MinimumVersion || maximum != definition.MaximumVersion || !clients.IsSupportedVersion(id, version) {
+		return Result{}, fmt.Errorf("%s CLI version %s is outside the tested compatibility range or inconsistent with the adapter registry %s..%s; refusing to modify client configuration", id, version, definition.MinimumVersion, definition.MaximumVersion)
 	}
-	tx := Transaction{
-		SchemaVersion: 1, ClientID: id, ConfigPath: configPath, BackupPath: backupPath,
-		OriginalExists: existed, OriginalMode: uint32(mode.Perm()),
-		OriginalBase64: base64.StdEncoding.EncodeToString(original),
-		ServerName:     name, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Status: "prepared",
+
+	envRunner, ok := runner.(EnvironmentRunner)
+	if !ok {
+		return Result{}, fmt.Errorf("runner does not support isolated environment overrides; refusing live-profile CLI execution")
 	}
-	if err := writeTransaction(tx, true); err != nil {
-		return Result{}, fmt.Errorf("create protected transaction backup: %w", err)
+	stageRoot, err := os.MkdirTemp("", "trmm-mcp-stage-")
+	if err != nil {
+		return Result{}, fmt.Errorf("create isolated client profile: %w", err)
 	}
-	if err := verifySnapshot(configPath, existed, original); err != nil {
-		_ = os.Remove(backupPath)
-		return Result{}, fmt.Errorf("client configuration changed during preflight: %w", err)
+	defer os.RemoveAll(stageRoot)
+	stageConfig := filepath.Join(stageRoot, definition.StageConfigName)
+	stageEnv := map[string]string{definition.StageEnvironment: stageRoot}
+	if err := os.MkdirAll(filepath.Dir(stageConfig), 0o700); err != nil {
+		return Result{}, fmt.Errorf("prepare isolated client profile: %w", err)
+	}
+	if existed {
+		if err := os.WriteFile(stageConfig, original, originalMode.Perm()); err != nil {
+			return Result{}, fmt.Errorf("seed isolated client profile: %w", err)
+		}
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	_, stderr, runErr := runner.Run(runCtx, cliPath, args...)
-	current, currentExists, _, snapErr := snapshot(configPath)
-	if snapErr != nil {
-		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("CLI returned; could not inspect resulting config (backup retained): %w", snapErr)
-	}
-	if currentExists == existed && bytes.Equal(current, original) && runErr == nil {
-		tx.AppliedSHA256 = hashBytes(current)
-		tx.Status = "cli-no-change"
-		if err := writeTransaction(tx, false); err != nil {
-			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("CLI made no detectable config change and transaction could not be finalized: %w", err)
-		}
-		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("client CLI reported success but did not change the expected config file; verify its configuration path (backup: %s)", backupPath)
-	}
-	if runErr != nil && (currentExists != existed || !bytes.Equal(current, original)) {
-		tx.AppliedSHA256 = hashBytes(current)
-		tx.Status = "recovery-required"
-		if writeErr := writeTransaction(tx, false); writeErr != nil {
-			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status}, fmt.Errorf("CLI failed after changing the config and transaction finalization failed; preserve backup %s: %v", backupPath, writeErr)
-		}
-		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("CLI failed after the config changed; automatic undo is disabled to protect possible concurrent edits (backup: %s)", backupPath)
-	}
-	if runErr == nil {
-		if err := verifyOnlyRegistrationChanged(id, original, existed, current, currentExists, name); err != nil {
-			tx.AppliedSHA256 = hashBytes(current)
-			tx.Status = "recovery-required"
-			if writeErr := writeTransaction(tx, false); writeErr != nil {
-				return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status}, fmt.Errorf("CLI changed unrelated configuration and transaction finalization failed; preserve recovery backup %s: %v", backupPath, writeErr)
-			}
-			return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, fmt.Errorf("client CLI changed unrelated configuration during apply; refusing to claim a clean transaction and retaining backup %s: %w", backupPath, err)
-		}
-	}
-	sum := sha256.Sum256(current)
-	tx.AppliedSHA256 = hex.EncodeToString(sum[:])
-	tx.Status = "applied"
-	if runErr != nil {
-		tx.Status = "cli-error"
-	}
-	if err := writeTransaction(tx, false); err != nil {
-		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required"}, fmt.Errorf("could not finalize transaction backup; original snapshot retained at %s: %w", backupPath, err)
-	}
-	result := Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}
+	stagedArgs := append(append([]string(nil), commandPrefix...), args...)
+	_, stderr, runErr := envRunner.RunWithEnv(runCtx, executablePath, stageEnv, stagedArgs...)
+	cancel()
 	if runErr != nil {
 		message := strings.TrimSpace(string(stderr))
 		if message == "" {
 			message = runErr.Error()
 		}
-		return result, fmt.Errorf("client CLI rejected registration: %s (recovery backup: %s)", message, backupPath)
+		return Result{}, fmt.Errorf("client CLI rejected staged registration; live configuration was not changed: %s", message)
 	}
-	if !currentExists {
-		return result, fmt.Errorf("client CLI reported success but the expected configuration file was not created (backup: %s)", backupPath)
+	staged, stagedExists, _, err := snapshot(stageConfig)
+	if err != nil {
+		return Result{}, fmt.Errorf("inspect isolated client profile: %w", err)
 	}
-	return result, nil
+	if !stagedExists {
+		return Result{}, fmt.Errorf("client CLI reported success but did not create the isolated configuration; live configuration was not changed")
+	}
+	if err := adapter.VerifyStaged(original, existed, staged, stagedExists, name); err != nil {
+		return Result{}, fmt.Errorf("staged CLI configuration changed unrelated settings; live configuration was not changed: %w", err)
+	}
+	stagedStatus, stagedReason, err := adapter.Inspect(stageConfig, name, binary, serverArgs, env)
+	if err != nil || stagedStatus != "already-managed" {
+		if err != nil {
+			return Result{}, fmt.Errorf("staged registration validation failed: %w", err)
+		}
+		return Result{}, fmt.Errorf("staged registration did not match the requested server: %s (%s)", stagedStatus, stagedReason)
+	}
+
+	// Merge the one validated registration into the latest live document. This
+	// preserves unrelated edits made while the isolated CLI was running.
+	latest, latestExists, latestMode, err := snapshot(configPath)
+	if err != nil {
+		return Result{}, fmt.Errorf("re-read live client configuration before merge: %w", err)
+	}
+	merged, alreadyManaged, err := adapter.Merge(latest, latestExists, staged, name, binary, serverArgs, env)
+	if err != nil {
+		return Result{}, fmt.Errorf("cannot safely merge staged registration: %w", err)
+	}
+	if alreadyManaged {
+		return Result{ClientID: id, ConfigPath: configPath, Status: "already-managed"}, nil
+	}
+	mode := latestMode
+	if !latestExists {
+		mode = 0o600
+	}
+	tx := Transaction{
+		SchemaVersion: 1, ClientID: id, ConfigPath: configPath, BackupPath: backupPath,
+		OriginalExists: latestExists, OriginalMode: uint32(mode.Perm()),
+		OriginalBase64: base64.StdEncoding.EncodeToString(latest),
+		ServerName:     name, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Status: "prepared",
+	}
+	if err := writeTransaction(tx, true); err != nil {
+		return Result{}, fmt.Errorf("create protected transaction backup: %w", err)
+	}
+	if err := configedit.ReplaceSnapshot(configPath, merged, mode, latestExists, latest); err != nil {
+		tx.Status = "recovery-required"
+		_ = writeTransaction(tx, false)
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status}, fmt.Errorf("atomic merge failed; preserve transaction backup %s: %w", backupPath, err)
+	}
+	tx.AppliedSHA256 = hashBytes(merged)
+	tx.Status = "applied"
+	if err := writeTransaction(tx, false); err != nil {
+		return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: "recovery-required", SHA256: tx.AppliedSHA256}, fmt.Errorf("registration applied but transaction finalization failed; preserve backup %s: %w", backupPath, err)
+	}
+	return Result{ClientID: id, ConfigPath: configPath, BackupPath: backupPath, Status: tx.Status, SHA256: tx.AppliedSHA256}, nil
+}
+
+func mergeStagedRegistration(id string, latest []byte, latestExists bool, staged []byte, name, binary string, args []string, env map[string]string) ([]byte, bool, error) {
+	adapter, ok := AdapterFor(id)
+	if !ok {
+		return nil, false, fmt.Errorf("no apply adapter for client %q", id)
+	}
+	return adapter.Merge(latest, latestExists, staged, name, binary, args, env)
+}
+
+func mergeStagedRegistrationForClient(id string, latest []byte, latestExists bool, staged []byte, name, binary string, args []string, env map[string]string) ([]byte, bool, error) {
+	if id == "claude-code" {
+		if latestExists {
+			if err := configedit.ValidateJSONDocument(latest); err != nil {
+				return nil, false, fmt.Errorf("live Claude JSON has duplicate or invalid values: %w", err)
+			}
+		}
+		if err := configedit.ValidateJSONDocument(staged); err != nil {
+			return nil, false, fmt.Errorf("staged Claude JSON has duplicate or invalid values: %w", err)
+		}
+		decode := func(data []byte, exists bool) (map[string]json.RawMessage, error) {
+			root := map[string]json.RawMessage{}
+			if exists {
+				if err := json.Unmarshal(data, &root); err != nil || root == nil {
+					if err == nil {
+						err = fmt.Errorf("top-level JSON value must be an object")
+					}
+					return nil, err
+				}
+			}
+			return root, nil
+		}
+		root, err := decode(latest, latestExists)
+		if err != nil {
+			return nil, false, err
+		}
+		stageRoot, err := decode(staged, true)
+		if err != nil {
+			return nil, false, err
+		}
+		var stageServers map[string]json.RawMessage
+		if err := json.Unmarshal(stageRoot["mcpServers"], &stageServers); err != nil {
+			return nil, false, fmt.Errorf("staged Claude mcpServers is invalid: %w", err)
+		}
+		entry, ok := stageServers[name]
+		if !ok {
+			return nil, false, fmt.Errorf("staged Claude registration is missing")
+		}
+		var servers map[string]json.RawMessage
+		if raw, exists := root["mcpServers"]; exists {
+			if err := json.Unmarshal(raw, &servers); err != nil || servers == nil {
+				return nil, false, fmt.Errorf("live Claude mcpServers is invalid")
+			}
+		}
+		if servers == nil {
+			servers = map[string]json.RawMessage{}
+		}
+		if current, exists := servers[name]; exists {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(current, &fields) != nil {
+				return nil, false, fmt.Errorf("live Claude registration %q is malformed", name)
+			}
+			if rawType, ok := fields["type"]; ok {
+				var transport string
+				if json.Unmarshal(rawType, &transport) != nil || transport != "stdio" {
+					return nil, false, fmt.Errorf("live Claude registration %q has a non-stdio transport", name)
+				}
+			}
+			var got configedit.Registration
+			if json.Unmarshal(current, &got) == nil && got.Command == binary && equalArgs(got.Args, args) && equalStringMap(got.Env, env) {
+				return latest, true, nil
+			}
+			return nil, false, fmt.Errorf("live Claude server name %q was added or changed while staging", name)
+		}
+		servers[name] = entry
+		encoded, err := json.Marshal(servers)
+		if err != nil {
+			return nil, false, err
+		}
+		root["mcpServers"] = encoded
+		updated, err := json.MarshalIndent(root, "", "  ")
+		if err != nil {
+			return nil, false, err
+		}
+		return append(updated, '\n'), false, nil
+	}
+	if id == "gemini-cli" || id == "opencode" {
+		return mergeJSONRegistration(id, latest, latestExists, staged, name, binary, args, env)
+	}
+	decode := func(data []byte, exists bool) (map[string]any, error) {
+		root := map[string]any{}
+		if exists {
+			if err := toml.Unmarshal(data, &root); err != nil {
+				return nil, err
+			}
+		}
+		return root, nil
+	}
+	root, err := decode(latest, latestExists)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse live Codex TOML: %w", err)
+	}
+	stageRoot, err := decode(staged, true)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse staged Codex TOML: %w", err)
+	}
+	stageServers, _ := stageRoot["mcp_servers"].(map[string]any)
+	if stageServers == nil {
+		return nil, false, fmt.Errorf("staged Codex mcp_servers table is missing")
+	}
+	entry, ok := stageServers[name]
+	if !ok {
+		return nil, false, fmt.Errorf("staged Codex registration is missing")
+	}
+	servers, _ := root["mcp_servers"].(map[string]any)
+	if servers == nil {
+		servers = map[string]any{}
+	}
+	if current, exists := servers[name]; exists {
+		if reflect.DeepEqual(current, entry) {
+			return latest, true, nil
+		}
+		return nil, false, fmt.Errorf("live Codex server name %q was added or changed while staging", name)
+	}
+	servers[name] = entry
+	root["mcp_servers"] = servers
+	updated, err := toml.Marshal(root)
+	if err != nil {
+		return nil, false, err
+	}
+	return updated, false, nil
 }
 
 func Undo(backupPath string) (Result, error) {
@@ -289,16 +527,7 @@ func Undo(backupPath string) (Result, error) {
 		if mode == 0 {
 			mode = 0o600
 		}
-		if err := atomicReplaceChecked(tx.ConfigPath, original, mode, func() error {
-			latest, exists, _, err := snapshot(tx.ConfigPath)
-			if err != nil {
-				return err
-			}
-			if !exists || !bytes.Equal(latest, current) {
-				return fmt.Errorf("configuration changed immediately before rollback")
-			}
-			return nil
-		}); err != nil {
+		if err := configedit.ReplaceSnapshot(tx.ConfigPath, original, mode, true, current); err != nil {
 			return Result{}, err
 		}
 	} else if err := removeIfUnchanged(tx.ConfigPath, current); err != nil {
@@ -346,6 +575,14 @@ func Inspect(id, path, name, binary string, args []string) (string, string, erro
 }
 
 func InspectWithEnv(id, path, name, binary string, args []string, env map[string]string) (string, string, error) {
+	adapter, ok := AdapterFor(id)
+	if !ok {
+		return "", "", fmt.Errorf("unsupported client ID %q", id)
+	}
+	return adapter.Inspect(path, name, binary, args, env)
+}
+
+func inspectWithEnvForClient(id, path, name, binary string, args []string, env map[string]string) (string, string, error) {
 	if !Supported(id) || !filepath.IsAbs(path) {
 		return "", "", fmt.Errorf("supported client ID and absolute config path are required")
 	}
@@ -355,6 +592,9 @@ func InspectWithEnv(id, path, name, binary string, args []string, env map[string
 			return "", "", fmt.Errorf("%s: %s", result.Status, result.Reason)
 		}
 		return result.Status, result.Reason, nil
+	}
+	if id == "gemini-cli" || id == "opencode" {
+		return inspectJSONRegistration(id, path, name, binary, args, env)
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -420,12 +660,20 @@ func InspectWithEnv(id, path, name, binary string, args []string, env map[string
 }
 
 func verifyOnlyRegistrationChanged(id string, before []byte, beforeExists bool, after []byte, afterExists bool, name string) error {
+	adapter, ok := AdapterFor(id)
+	if !ok {
+		return fmt.Errorf("unsupported client ID %q", id)
+	}
+	return adapter.VerifyStaged(before, beforeExists, after, afterExists, name)
+}
+
+func verifyOnlyRegistrationChangedForClient(id string, before []byte, beforeExists bool, after []byte, afterExists bool, name string) error {
 	if !afterExists {
 		return fmt.Errorf("expected configuration file is missing after CLI apply")
 	}
 	strip := func(data []byte, exists bool) (any, error) {
 		if !exists {
-			if id == "claude-code" {
+			if id == "claude-code" || id == "gemini-cli" || id == "opencode" {
 				return map[string]json.RawMessage{}, nil
 			}
 			return map[string]any{}, nil
@@ -461,6 +709,9 @@ func verifyOnlyRegistrationChanged(id string, before []byte, beforeExists bool, 
 			}
 			return root, nil
 		}
+		if id == "gemini-cli" || id == "opencode" {
+			return stripJSONRegistration(id, data, name)
+		}
 		root := map[string]any{}
 		if err := toml.Unmarshal(data, &root); err != nil {
 			return nil, fmt.Errorf("parse Codex config: %w", err)
@@ -489,6 +740,212 @@ func verifyOnlyRegistrationChanged(id string, before []byte, beforeExists bool, 
 		return fmt.Errorf("configuration outside the named MCP registration differs from the pre-apply snapshot")
 	}
 	return nil
+}
+
+func decodeJSONRoot(data []byte, exists bool) (map[string]json.RawMessage, error) {
+	root := map[string]json.RawMessage{}
+	if !exists {
+		return root, nil
+	}
+	if err := configedit.ValidateJSONDocument(data); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &root); err != nil || root == nil {
+		if err == nil {
+			err = fmt.Errorf("top-level JSON value must be an object")
+		}
+		return nil, err
+	}
+	return root, nil
+}
+
+func jsonServerMap(id string, root map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	if id == "gemini-cli" {
+		servers := map[string]json.RawMessage{}
+		if raw, ok := root["mcpServers"]; ok {
+			if err := json.Unmarshal(raw, &servers); err != nil || servers == nil {
+				return nil, fmt.Errorf("Gemini mcpServers must be a JSON object")
+			}
+		}
+		return servers, nil
+	}
+	var mcp map[string]json.RawMessage
+	if raw, ok := root["mcp"]; ok {
+		if err := json.Unmarshal(raw, &mcp); err != nil || mcp == nil {
+			return nil, fmt.Errorf("OpenCode mcp must be a JSON object")
+		}
+	}
+	servers := map[string]json.RawMessage{}
+	if raw, ok := mcp["servers"]; ok {
+		if err := json.Unmarshal(raw, &servers); err != nil || servers == nil {
+			return nil, fmt.Errorf("OpenCode mcp.servers must be a JSON object")
+		}
+	}
+	return servers, nil
+}
+
+func setJSONServerMap(id string, root map[string]json.RawMessage, servers map[string]json.RawMessage) error {
+	encoded, err := json.Marshal(servers)
+	if err != nil {
+		return err
+	}
+	if id == "gemini-cli" {
+		root["mcpServers"] = encoded
+		return nil
+	}
+	var mcp map[string]json.RawMessage
+	if raw, ok := root["mcp"]; ok {
+		if err := json.Unmarshal(raw, &mcp); err != nil || mcp == nil {
+			return fmt.Errorf("OpenCode mcp must be a JSON object")
+		}
+	}
+	if mcp == nil {
+		mcp = map[string]json.RawMessage{}
+	}
+	mcp["servers"] = encoded
+	mcpEncoded, err := json.Marshal(mcp)
+	if err != nil {
+		return err
+	}
+	root["mcp"] = mcpEncoded
+	return nil
+}
+
+func jsonRegistrationEntry(id, binary string, args []string, env map[string]string) (map[string]any, error) {
+	if id == "gemini-cli" {
+		entry := map[string]any{"command": binary, "args": args}
+		if len(env) > 0 {
+			entry["env"] = env
+		}
+		return entry, nil
+	}
+	command := append([]string{binary}, args...)
+	entry := map[string]any{"type": "local", "command": command}
+	if len(env) > 0 {
+		entry["environment"] = env
+	}
+	return entry, nil
+}
+
+func inspectJSONRegistration(id, path, name, binary string, args []string, env map[string]string) (string, string, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return "not-present", "client config file does not exist yet", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	root, err := decodeJSONRoot(data, true)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid %s JSON config: %w", id, err)
+	}
+	servers, err := jsonServerMap(id, root)
+	if err != nil {
+		return "", "", err
+	}
+	raw, exists := servers[name]
+	if !exists {
+		return "not-present", "server name is not present in the client MCP registry", nil
+	}
+	var current map[string]any
+	if err := json.Unmarshal(raw, &current); err != nil || current == nil {
+		return "conflict", "existing server entry is not an object", nil
+	}
+	want, _ := jsonRegistrationEntry(id, binary, args, env)
+	if id == "gemini-cli" {
+		for key := range current {
+			if key != "command" && key != "args" && key != "env" && key != "cwd" && key != "timeout" && key != "trust" && key != "description" && key != "includeTools" && key != "excludeTools" {
+				return "conflict", "existing Gemini entry contains unsupported fields", nil
+			}
+		}
+	} else {
+		for key := range current {
+			if key != "type" && key != "command" && key != "environment" && key != "cwd" && key != "disabled" && key != "timeout" && key != "protocol" && key != "pool" && key != "codemode" {
+				return "conflict", "existing OpenCode entry contains unsupported fields", nil
+			}
+		}
+	}
+	if reflect.DeepEqual(normalizeJSON(current), normalizeJSON(want)) {
+		return "already-managed", "an identical MCP registration already exists", nil
+	}
+	return "conflict", "server name exists with a different command, arguments or environment; refusing to overwrite", nil
+}
+
+func normalizeJSON(value any) any {
+	data, _ := json.Marshal(value)
+	var normalized any
+	_ = json.Unmarshal(data, &normalized)
+	return normalized
+}
+
+func mergeJSONRegistration(id string, latest []byte, latestExists bool, staged []byte, name, binary string, args []string, env map[string]string) ([]byte, bool, error) {
+	liveRoot, err := decodeJSONRoot(latest, latestExists)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse latest %s JSON: %w", id, err)
+	}
+	stageRoot, err := decodeJSONRoot(staged, true)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse staged %s JSON: %w", id, err)
+	}
+	liveServers, err := jsonServerMap(id, liveRoot)
+	if err != nil {
+		return nil, false, err
+	}
+	stageServers, err := jsonServerMap(id, stageRoot)
+	if err != nil {
+		return nil, false, err
+	}
+	entry, exists := stageServers[name]
+	if !exists {
+		return nil, false, fmt.Errorf("staged %s registration is missing", id)
+	}
+	if current, exists := liveServers[name]; exists {
+		if reflect.DeepEqual(normalizeJSON(current), normalizeJSON(entry)) {
+			return latest, true, nil
+		}
+		return nil, false, fmt.Errorf("live %s server name %q was added or changed while staging", id, name)
+	}
+	liveServers[name] = entry
+	if err := setJSONServerMap(id, liveRoot, liveServers); err != nil {
+		return nil, false, err
+	}
+	updated, err := json.MarshalIndent(liveRoot, "", "  ")
+	if err != nil {
+		return nil, false, err
+	}
+	return append(updated, '\n'), false, nil
+}
+
+func stripJSONRegistration(id string, data []byte, name string) (any, error) {
+	root, err := decodeJSONRoot(data, true)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s config: %w", id, err)
+	}
+	servers, err := jsonServerMap(id, root)
+	if err != nil {
+		return nil, err
+	}
+	delete(servers, name)
+	if id == "gemini-cli" && len(servers) == 0 {
+		delete(root, "mcpServers")
+	} else if id == "opencode" && len(servers) == 0 {
+		var mcp map[string]json.RawMessage
+		if raw, ok := root["mcp"]; ok {
+			_ = json.Unmarshal(raw, &mcp)
+		}
+		delete(mcp, "servers")
+		if len(mcp) == 0 {
+			delete(root, "mcp")
+		} else {
+			encoded, _ := json.Marshal(mcp)
+			root["mcp"] = encoded
+		}
+	} else if len(servers) > 0 {
+		if err := setJSONServerMap(id, root, servers); err != nil {
+			return nil, err
+		}
+	}
+	return root, nil
 }
 
 func equalStringMap(a, b map[string]string) bool {

@@ -485,3 +485,20 @@ status. For a release build, require an exact matching tag and a clean tree with
 ## License
 
 TRMM_MCP is licensed under the [MIT License](LICENSE). See the `LICENSE` file for the full license text.
+
+## OpenAI-compatible function calling
+
+The core executable exposes the same MCP tools as OpenAI-compatible functions
+for Chat Completions and Responses API hosts.
+
+Commands:
+- trmm-mcp functions tools --format chat-completions
+- trmm-mcp functions tools --format responses
+- Pipe one JSON argument line to: trmm-mcp functions call --name trmm_get_agent
+
+This is a local subprocess interface, not another network service. Read-only
+tools are available by default. Write tools require tactical.allow_write in the
+protected config and a separate interactive confirmation for every operation.
+Python, JavaScript and other hosts can invoke the executable without embedding
+Go. Go applications can use the embeddable bridge directly. See
+[the function-calling guide](docs/OPENAI_FUNCTION_CALLING.md).

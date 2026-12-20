@@ -13,6 +13,8 @@ func TestDetectCLIClientsAndProbeSupportedVersions(t *testing.T) {
 		"claude":   filepath.Join(home, "bin", "claude.exe"),
 		"codex":    filepath.Join(home, "bin", "codex.exe"),
 		"opencode": filepath.Join(home, "bin", "opencode.exe"),
+		"gemini":   filepath.Join(home, "bin", "gemini.exe"),
+		"agy":      filepath.Join(home, "bin", "agy.exe"),
 		"code":     filepath.Join(home, "bin", "code.cmd"),
 	}
 	lookups := 0
@@ -31,20 +33,26 @@ func TestDetectCLIClientsAndProbeSupportedVersions(t *testing.T) {
 		Exists: func(string) bool { return false },
 		VersionProbe: func(path string) (string, error) {
 			probes++
-			if strings.Contains(path, "claude") {
+			switch {
+			case strings.Contains(path, "claude"):
 				return "2.1.332", nil
+			case strings.Contains(path, "codex"):
+				return "0.146.1", nil
+			case strings.Contains(path, "opencode"):
+				return "2.6.4", nil
+			default:
+				return "0.74.1", nil
 			}
-			return "0.146.1", nil
 		},
 	}
 	got := d.DetectAll()
-	if lookups != 4 {
-		t.Fatalf("expected four PATH lookups, got %d", lookups)
+	if lookups != 6 {
+		t.Fatalf("expected six PATH lookups, got %d", lookups)
 	}
-	if probes != 2 {
-		t.Fatalf("expected two CLI version probes, got %d", probes)
+	if probes != 4 {
+		t.Fatalf("expected four CLI version probes, got %d", probes)
 	}
-	for _, id := range []string{"claude-code", "codex-cli", "opencode", "vscode-copilot"} {
+	for _, id := range []string{"claude-code", "codex-cli", "opencode", "gemini-cli", "antigravity", "vscode-copilot"} {
 		client := findClient(t, got, id)
 		if !client.Detected || client.Executable == "" {
 			t.Errorf("%s should be detected from PATH: %#v", id, client)
@@ -59,6 +67,12 @@ func TestDetectCLIClientsAndProbeSupportedVersions(t *testing.T) {
 	if client := findClient(t, got, "codex-cli"); client.Version != "0.146.1" || client.VersionStatus != "supported" {
 		t.Fatalf("Codex version was not reported as supported: %#v", client)
 	}
+	if client := findClient(t, got, "opencode"); client.Version != "2.6.4" || client.VersionStatus != "supported" {
+		t.Fatalf("OpenCode version was not reported as supported: %#v", client)
+	}
+	if client := findClient(t, got, "gemini-cli"); client.Version != "0.74.1" || client.VersionStatus != "supported" {
+		t.Fatalf("Gemini CLI version was not reported as supported: %#v", client)
+	}
 }
 
 func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
@@ -67,7 +81,8 @@ func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
 	claude := filepath.Join(appData, "Claude", "claude_desktop_config.json")
 	cursor := filepath.Join(home, ".cursor", "mcp.json")
 	windsurf := filepath.Join(home, ".codeium", "windsurf", "mcp_config.json")
-	for _, path := range []string{claude, cursor, windsurf} {
+	antigravity := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	for _, path := range []string{claude, cursor, windsurf, antigravity} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -91,6 +106,7 @@ func TestDetectFileManagedClientsFromKnownConfigPaths(t *testing.T) {
 		"claude-desktop": claude,
 		"cursor":         cursor,
 		"windsurf":       windsurf,
+		"antigravity":    antigravity,
 	} {
 		client := findClient(t, got, id)
 		if !client.Detected {
@@ -140,7 +156,7 @@ func TestCodexHomeEnvironmentOverridesDefaultConfigDirectory(t *testing.T) {
 func TestOpenCodeUsesUserDotConfigOnWindows(t *testing.T) {
 	home := t.TempDir()
 	appData := filepath.Join(home, "AppData", "Roaming")
-	config := filepath.Join(home, ".config", "opencode", "opencode.json")
+	config := filepath.Join(appData, "opencode", "opencode.json")
 	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +184,32 @@ func TestOpenCodeUsesUserDotConfigOnWindows(t *testing.T) {
 	}
 	if len(client.ExistingConfigPaths) != 1 || client.ExistingConfigPaths[0] != config {
 		t.Fatalf("OpenCode existing config path mismatch: %#v", client.ExistingConfigPaths)
+	}
+}
+
+func TestGeminiAndAntigravityConfigLocations(t *testing.T) {
+	home := t.TempDir()
+	geminiHome := filepath.Join(t.TempDir(), "gemini-profile")
+	geminiConfig := filepath.Join(geminiHome, ".gemini", "settings.json")
+	antigravityConfig := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	for _, path := range []string{geminiConfig, antigravityConfig} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := Detector{GOOS: "windows", HomeDir: home, GeminiCLIHome: geminiHome,
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+		Exists:   func(path string) bool { info, err := os.Stat(path); return err == nil && !info.IsDir() },
+	}
+	all := d.DetectAll()
+	for id, want := range map[string]string{"gemini-cli": geminiConfig, "antigravity": antigravityConfig} {
+		client := findClient(t, all, id)
+		if !client.Detected || len(client.ExistingConfigPaths) != 1 || client.ExistingConfigPaths[0] != want {
+			t.Errorf("%s config detection mismatch: %#v", id, client)
+		}
 	}
 }
 

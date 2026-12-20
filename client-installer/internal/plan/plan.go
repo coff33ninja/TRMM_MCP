@@ -107,7 +107,7 @@ func Build(req Request) (Report, error) {
 		BinaryPath:     filepath.Clean(req.BinaryPath),
 		Arguments:      serverArgs,
 		Plans:          make([]ClientPlan, 0, len(req.Clients)),
-		Notice:         "Preview only. JSON and TOML adapters inspect only the selected registration without changing configuration. Claude Code and Codex CLI apply paths use the official client CLI after independent conflict preflight; existing registration values and secrets are not copied into installer output.",
+		Notice:         "Preview only. JSON and TOML adapters inspect only the selected registration without changing configuration. Claude Code, Codex CLI, Gemini CLI and OpenCode use isolated staged profiles with their official CLIs; Claude Desktop, Cursor, Windsurf and Antigravity use guarded JSON file adapters. Existing registration values and secrets are not copied into installer output.",
 	}
 
 	for _, client := range req.Clients {
@@ -127,18 +127,21 @@ func Build(req Request) (Report, error) {
 
 		item.Action = "would-register"
 		switch client.ID {
-		case "claude-code", "codex-cli":
-			if client.VersionStatus != "" && client.VersionStatus != "supported" {
+		case "claude-code", "codex-cli", "gemini-cli", "opencode":
+			if !hasCLI(&item, client.Executable) {
+				break
+			}
+			if client.VersionStatus != "supported" {
 				item.Action = "detection-only"
 				item.ConflictCheck = "not-run"
 				item.Notes = append(item.Notes, client.Notes...)
+				if client.VersionStatus == "" {
+					item.Notes = append(item.Notes, "CLI version is unknown; apply remains disabled until a tested version is verified.")
+				}
 				break
 			}
 			if client.Version != "" {
 				item.Notes = append(item.Notes, "Detected tested CLI version "+client.Version+".")
-			}
-			if !hasCLI(&item, client.Executable) {
-				break
 			}
 			item.Method = "cli"
 			item.Arguments, _ = cliadapter.BuildAddArgsWithEnv(client.ID, req.ServerName, req.BinaryPath, serverArgs, environment)
@@ -149,7 +152,7 @@ func Build(req Request) (Report, error) {
 				item.Notes = append(item.Notes, "No supported user configuration path was detected; refusing to offer an apply plan.")
 				break
 			}
-			item.ConfigPath = client.ConfigPaths[0]
+			item.ConfigPath = preferredConfigPath(client)
 			status, reason, inspectErr := cliadapter.InspectWithEnv(client.ID, item.ConfigPath, req.ServerName, req.BinaryPath, serverArgs, environment)
 			if inspectErr != nil {
 				item.ConflictCheck = "failed"
@@ -166,15 +169,6 @@ func Build(req Request) (Report, error) {
 				item.Notes = append(item.Notes, reason)
 			default:
 				item.Notes = append(item.Notes, reason)
-			}
-		case "opencode":
-			if !hasCLI(&item, client.Executable) {
-				break
-			}
-			item.Arguments = append([]string{"mcp", "add", "--global", req.ServerName, "--", req.BinaryPath}, serverArgs...)
-			item.Environment = environment
-			if req.Mode == "integrated" {
-				item.Notes = append(item.Notes, "OpenCode apply is preview-only; environment injection is shown separately and is not applied by this adapter.")
 			}
 		case "vscode-copilot":
 			if !hasCLI(&item, client.Executable) {
@@ -196,7 +190,7 @@ func Build(req Request) (Report, error) {
 			}
 			item.Arguments = []string{"--add-mcp", string(payload)}
 			item.ConfigSnippet = config
-		case "claude-desktop", "cursor", "windsurf":
+		case "claude-desktop", "cursor", "windsurf", "antigravity":
 			item.Method = "file"
 			if len(client.ConfigPaths) == 0 {
 				return Report{}, fmt.Errorf("client %s has no known configuration path", client.ID)
@@ -242,6 +236,16 @@ func validServerName(value string) bool {
 		return false
 	}
 	return true
+}
+
+func preferredConfigPath(client clients.Client) string {
+	if len(client.ExistingConfigPaths) > 0 {
+		return client.ExistingConfigPaths[0]
+	}
+	if len(client.ConfigPaths) > 0 {
+		return client.ConfigPaths[0]
+	}
+	return ""
 }
 
 func hasCLI(item *ClientPlan, executable string) bool {

@@ -238,11 +238,11 @@ complete.
 
 | Finding | Status | Evidence and remaining boundary |
 |---|---|---|
-| 7. Installer transaction race | **PARTIAL; FILE-ADAPTER CAS HARDENED ON WINDOWS/Linux** | Installer instances serialize through OS locks. For existing file-adapter targets, Windows now uses `ReplaceFileW` with a displaced-file backup and verifies the exact displaced bytes; Linux uses `renameat2(RENAME_EXCHANGE)` and verifies the displaced inode. A mismatch is retained as a conflict file and returned as an error instead of silently discarded. New-file creation uses no-replace semantics. This closes the destructive check-to-rename gap for supported local filesystems, subject to documented open-handle/memory-mapped and filesystem limitations. CLI adapters still invoke native client commands against the live config and only perform post-change semantic checks; non-Linux Unix retains an optimistic check/rename fallback. Finding 7 therefore remains partial pending staged CLI invocation and native Linux CI coverage. |
+| 7. Installer transaction race | **PARTIAL; FILE-ADAPTER CAS HARDENED ON WINDOWS/Linux** | Installer instances serialize through OS locks. For existing file-adapter targets, Windows now uses `ReplaceFileW` with a displaced-file backup and verifies the exact displaced bytes; Linux uses `renameat2(RENAME_EXCHANGE)` and verifies the displaced inode. A mismatch is retained as a conflict file and returned as an error instead of silently discarded. New-file creation uses no-replace semantics. This closes the destructive check-to-rename gap for supported local filesystems, subject to documented open-handle/memory-mapped and filesystem limitations. Claude Code, Codex CLI, Gemini CLI and OpenCode now invoke native commands against isolated temporary profiles, validate the staged result, merge only the intended registration into the latest live document, and commit through displaced-version verification. All four passed real disposable-profile apply/inspect/undo tests at Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI `0.74.1` and OpenCode `2.6.4`. OpenCode JSONC remains detection-only to avoid dropping comments; Antigravity uses the guarded global JSON file adapter; workspace scope remains outside automatic apply. Non-Linux Unix retains an optimistic check/rename fallback. Finding 7 remains partial pending native Linux CI coverage, JSONC-safe OpenCode support and stronger non-Linux Unix replacement guarantees. |
 | 8. Windows path case handling | **COMPLETE** | File-adapter transaction backup paths now use case-insensitive Windows path comparison. A Windows regression test applies and undoes using differently cased backup paths. |
 | 9. Unix directory fsync | **IMPLEMENTED; CI VALIDATION PENDING** | Unix adapters sync the containing directory after transaction-backup creation, atomic replacement and removal. File contents are synced before rename. The local KUSANAGI host is Windows, so native Unix runtime validation is delegated to the next Linux CI run. |
 | 10. Windows custom DACL preservation | **COMPLETE** | Both file-adapter replacement and CLI-adapter undo copy the existing target DACL to the temporary file before replacement and fail closed on preservation errors. Native Windows tests applied a custom account ACE with `icacls` and verified it remained after replacement. |
-| 11. CLI version gates and real-client coverage | **COMPLETE FOR THE TESTED VERSIONS** | Detection reports Claude Code and Codex CLI versions using only `--version`; apply repeats the check and refuses unknown/unverified versions. Exact tested ranges are Claude Code `2.1.332` and Codex CLI `0.146.1`. Opt-in tests used each real executable with isolated `CLAUDE_CONFIG_DIR`/`CODEX_HOME` temporary profiles, then applied, inspected and undid the registration successfully. Future versions remain detection-only until separately tested. |
+| 11. CLI version gates and real-client coverage | **COMPLETE FOR THE TESTED VERSIONS** | Detection reports Claude Code, Codex CLI, Gemini CLI and OpenCode versions using only `--version`; apply repeats the check and refuses unknown/unverified versions. Exact tested ranges are Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI `0.74.1` and OpenCode `2.6.4`. Opt-in tests used each real executable with isolated `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME` and `OPENCODE_CONFIG_DIR` temporary profiles, then applied, inspected and undid the registration successfully. Future versions remain detection-only until separately tested. |
 
 Installer-module validation on KUSANAGI (Windows amd64): `go test -count=1 ./...`
 **PASS**, including the opt-in real Claude Code and Codex CLI disposable-profile
@@ -250,7 +250,65 @@ tests and native Windows path/DACL tests. Linux amd64 test binaries for the conf
 cross-compiled successfully. Native Unix directory-fsync execution and the
 root-module CI pipeline have not yet validated this uncommitted batch.
 
-Finding 7 remains partial: file-adapter replacement now preserves and verifies the displaced version on Windows/Linux, but CLI adapters still modify live profiles through native client commands and non-Linux Unix uses a check/rename fallback.
+Finding 7 remains partial: file-adapter replacement and all four tested CLI adapters use displaced-version verification on Windows/Linux. OpenCode JSONC remains preview-only, and non-Linux Unix uses a check/rename fallback.
 Findings 8, 10 and the currently tested scope of 11 are complete; finding 9 is
 implemented pending Linux CI execution. Findings 12-14 remain incomplete.
 Overall stable-release readiness remains **NOT APPROVED**.
+
+
+## Staged CLI adapter implementation update (2026-12-20)
+
+The CLI portion of Finding 7 has advanced. Claude Code and Codex CLI no longer
+receive the live profile path when the installer invokes their native MCP
+registration commands. The shared staged transaction engine now:
+
+1. Creates a temporary profile and seeds it with the exact current config.
+2. Runs the native CLI with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` redirected to
+   that isolated profile.
+3. Validates that the staged CLI changed only the named MCP registration.
+4. Extracts that registration and merges it into the latest live document,
+   preserving unrelated edits made while staging.
+5. Records the latest pre-commit document in the undo transaction and commits
+   with the platform-specific displaced-version verification primitive.
+6. Refuses automatic undo after subsequent edits, using the recorded SHA-256.
+
+The adapter registry describes staged profile boundaries for Claude Code,
+Codex CLI, OpenCode and Gemini CLI. All four are enabled at the exact versions
+that passed isolated profile apply/inspect/undo tests on KUSANAGI: Claude Code
+`2.1.332`, Codex CLI `0.146.1`, OpenCode `2.6.4` and Gemini CLI `0.74.1`.
+OpenCode JSONC remains preview-only until comment-preserving edits are
+implemented. Google Antigravity uses its documented global `mcpServers` config
+with the guarded JSON file adapter; workspace scope remains outside automatic
+apply.
+
+Additional regression tests verify that an invalid staged profile never
+changes the live profile and that unrelated live edits made during staging are
+preserved by merge and by subsequent undo. This advances Finding 7 but does
+not close it: other client adapters, native Linux CI, and non-Linux Unix
+replacement guarantees remain outstanding.
+
+
+### 2026-12-20: Executable OpenAI-compatible function interface
+
+The embeddable Go bridge is now also exposed through the primary executable.
+The functions subcommand exports the registered MCP tool schemas as either
+Chat Completions or Responses API function definitions and dispatches returned
+calls through the same in-process MCP server handlers. Other languages can
+invoke the executable as a subprocess without embedding Go. No HTTP listener,
+daemon, additional port or duplicated Tactical operation layer is introduced.
+
+The executable keeps stdout machine-readable and sends logs, errors and
+approval prompts to stderr. Read-only tools are available by default. Write
+tools are available only when the protected configuration enables
+tactical.allow_write; every write still requires the MCP server's exact
+per-call confirmation, shown to the local operator. The operator must type
+approve; all other responses and unavailable/non-interactive approval fail
+closed. Model-generated function calls are not treated as user approval.
+
+Validation on KUSANAGI: root go test -count=1 ./... and go vet ./...
+PASS; independent client-installer module tests and vet PASS; Windows
+AMD64 executable build and smoke tests for both tool-definition formats and a
+real standalone project_info dispatch PASS; Linux AMD64, Linux ARM64 and
+Windows ARM64 executable cross-builds PASS; git diff --check PASS.
+These are local worktree validations, not GitHub CI results. No files were
+staged, committed or pushed.

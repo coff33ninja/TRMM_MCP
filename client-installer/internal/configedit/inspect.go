@@ -131,6 +131,9 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
+// ValidateJSONDocument rejects malformed JSON and duplicate object keys.
+func ValidateJSONDocument(data []byte) error { return rejectDuplicateKeys(data) }
+
 func rejectDuplicateKeys(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

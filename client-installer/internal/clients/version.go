@@ -15,6 +15,8 @@ var supportedCLICompatibilityRanges = map[string]struct {
 }{
 	"claude-code": {Minimum: "2.1.332", Maximum: "2.1.332"},
 	"codex-cli":   {Minimum: "0.146.1", Maximum: "0.146.1"},
+	"opencode":    {Minimum: "2.6.4", Maximum: "2.6.4"},
+	"gemini-cli":  {Minimum: "0.74.1", Maximum: "0.74.1"},
 }
 
 func SupportedVersionRange(clientID string) (minimum, maximum string, ok bool) {

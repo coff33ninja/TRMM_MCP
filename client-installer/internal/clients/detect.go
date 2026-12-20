@@ -2,10 +2,12 @@ package clients
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -31,6 +33,7 @@ type Detector struct {
 	XDGConfigHome   string
 	CodexHome       string
 	ClaudeConfigDir string
+	GeminiCLIHome   string
 	LookPath        func(string) (string, error)
 	Exists          func(string) bool
 	VersionProbe    func(string) (string, error)
@@ -46,6 +49,7 @@ func NewDetector() Detector {
 		XDGConfigHome:   os.Getenv("XDG_CONFIG_HOME"),
 		CodexHome:       os.Getenv("CODEX_HOME"),
 		ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"),
+		GeminiCLIHome:   os.Getenv("GEMINI_CLI_HOME"),
 		LookPath:        exec.LookPath,
 		Exists: func(path string) bool {
 			info, err := os.Stat(path)
@@ -62,8 +66,23 @@ func (d Detector) DetectAll() []Client {
 		configHome = filepath.Join(home, ".config")
 	}
 	codexHome := d.CodexHome
+	geminiHome := d.GeminiCLIHome
+	if geminiHome == "" {
+		geminiHome = home
+	}
 	if codexHome == "" {
 		codexHome = filepath.Join(home, ".codex")
+	}
+	openCodeConfigHome := configHome
+	switch d.GOOS {
+	case "windows":
+		if d.AppData != "" {
+			openCodeConfigHome = d.AppData
+		} else {
+			openCodeConfigHome = filepath.Join(home, "AppData", "Roaming")
+		}
+	case "darwin":
+		openCodeConfigHome = filepath.Join(home, "Library", "Application Support")
 	}
 	claudeConfigHome := d.XDGConfigHome
 	claudeMCPConfig := d.ClaudeConfigDir
@@ -92,24 +111,34 @@ func (d Detector) DetectAll() []Client {
 			Name:         "Claude Code",
 			SupportLevel: "cli-managed",
 			ConfigPaths:  []string{claudeMCPConfig},
-			Notes:        []string{"Detection checks the CLI path only; it does not run Claude Code or probe its version."},
+			Notes:        []string{"Detection invokes only the CLI --version command; it does not launch the interactive client."},
 		},
 		{
 			ID:           "codex-cli",
 			Name:         "Codex CLI",
 			SupportLevel: "cli-managed",
 			ConfigPaths:  []string{filepath.Join(codexHome, "config.toml")},
-			Notes:        []string{"Detection checks the CLI path and known config file; it does not run Codex or probe its version."},
+			Notes:        []string{"Detection invokes only the CLI --version command; it does not launch the interactive client."},
 		},
 		{
 			ID:           "opencode",
 			Name:         "OpenCode",
 			SupportLevel: "cli-managed",
 			ConfigPaths: []string{
-				filepath.Join(configHome, "opencode", "opencode.json"),
-				filepath.Join(configHome, "opencode", "opencode.jsonc"),
+				filepath.Join(openCodeConfigHome, "opencode", "opencode.json"),
+				filepath.Join(openCodeConfigHome, "opencode", "opencode.jsonc"),
 			},
-			Notes: []string{"Current configuration nests servers under mcp.servers; the installer must not write the legacy top-level mcp map."},
+			Notes: []string{"Current configuration nests servers under mcp.servers; the installer uses OPENCODE_CONFIG_DIR to isolate the native CLI profile during staging."},
+		},
+		{
+			ID: "gemini-cli", Name: "Gemini CLI", SupportLevel: "cli-managed",
+			ConfigPaths: []string{filepath.Join(geminiHome, ".gemini", "settings.json")},
+			Notes:       []string{"MCP servers use mcpServers in settings.json. Apply uses GEMINI_CLI_HOME to isolate the native CLI profile during staging."},
+		},
+		{
+			ID: "antigravity", Name: "Google Antigravity", SupportLevel: "file-managed",
+			ConfigPaths: []string{filepath.Join(home, ".gemini", "config", "mcp_config.json")},
+			Notes:       []string{"Global MCP configuration uses ~/.gemini/config/mcp_config.json; workspace scope is a separate opt-in target."},
 		},
 		{
 			ID:           "vscode-copilot",
@@ -143,6 +172,8 @@ func (d Detector) DetectAll() []Client {
 		"claude-code":    "claude",
 		"codex-cli":      "codex",
 		"opencode":       "opencode",
+		"gemini-cli":     "gemini",
+		"antigravity":    "agy",
 		"vscode-copilot": "code",
 	}
 	for i := range clients {
@@ -165,7 +196,7 @@ func (d Detector) DetectAll() []Client {
 			}
 		}
 		clients[i].Detected = len(clients[i].DetectedBy) > 0
-		if clients[i].Detected && clients[i].Executable != "" && (clients[i].ID == "claude-code" || clients[i].ID == "codex-cli") {
+		if clients[i].Detected && clients[i].Executable != "" && (clients[i].ID == "claude-code" || clients[i].ID == "codex-cli" || clients[i].ID == "opencode" || clients[i].ID == "gemini-cli") {
 			probe := d.VersionProbe
 			if probe == nil {
 				probe = probeCLI
@@ -253,10 +284,35 @@ func (d Detector) findDesktopApp(id string) string {
 func probeCLI(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	var command *exec.Cmd
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(path), ".cmd") {
+		base := filepath.Dir(path)
+		geminiEntrypoint := filepath.Join(base, "node_modules", "@google", "gemini-cli", "bundle", "gemini.js")
+		opencodeEntrypoint := filepath.Join(base, "node_modules", "@opencode", "cli", "bin", "opencode.exe")
+		switch {
+		case strings.EqualFold(filepath.Base(path), "gemini.cmd"):
+			if _, err := os.Stat(geminiEntrypoint); err != nil {
+				return "", fmt.Errorf("Gemini CLI entrypoint: %w", err)
+			}
+			node, err := exec.LookPath("node")
+			if err != nil {
+				return "", err
+			}
+			command = exec.CommandContext(ctx, node, geminiEntrypoint, "--version")
+		case strings.EqualFold(filepath.Base(path), "opencode.cmd"):
+			if _, err := os.Stat(opencodeEntrypoint); err != nil {
+				return "", fmt.Errorf("OpenCode executable: %w", err)
+			}
+			command = exec.CommandContext(ctx, opencodeEntrypoint, "--version")
+		default:
+			return "", fmt.Errorf("unsupported shell-based CLI shim %q", filepath.Base(path))
+		}
+	} else {
+		command = exec.CommandContext(ctx, path, "--version")
+	}
+	output, err := command.CombinedOutput()
 	if err != nil {
 		return "", err
 	}
 	return ParseVersionOutput("", output)
-
 }

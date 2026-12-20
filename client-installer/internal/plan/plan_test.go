@@ -14,9 +14,10 @@ import (
 func TestBuildCLIPlans(t *testing.T) {
 	binary := testBinary(t)
 	detected := []clients.Client{
-		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(t.TempDir(), ".claude.json")}},
-		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(t.TempDir(), "config.toml")}},
-		{ID: "opencode", Name: "OpenCode", Detected: true, Executable: "opencode.cmd", SupportLevel: "cli-managed"},
+		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", Version: "2.1.332", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), ".claude.json")}},
+		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", Version: "0.146.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "config.toml")}},
+		{ID: "opencode", Name: "OpenCode", Detected: true, Executable: "opencode.cmd", SupportLevel: "cli-managed", Version: "2.6.4", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "opencode.json")}},
+		{ID: "gemini-cli", Name: "Gemini CLI", Detected: true, Executable: "gemini.cmd", SupportLevel: "cli-managed", Version: "0.74.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(t.TempDir(), "settings.json")}},
 		{ID: "vscode-copilot", Name: "VS Code", Detected: true, Executable: "code.cmd", SupportLevel: "cli-managed"},
 	}
 	report, err := Build(Request{BinaryPath: binary, Clients: detected})
@@ -29,7 +30,8 @@ func TestBuildCLIPlans(t *testing.T) {
 	want := map[string][]string{
 		"claude-code": {"mcp", "add", "--transport", "stdio", "--scope", "user", "trmm-mcp", "--", binary, "-standalone"},
 		"codex-cli":   {"mcp", "add", "trmm-mcp", "--", binary, "-standalone"},
-		"opencode":    {"mcp", "add", "--global", "trmm-mcp", "--", binary, "-standalone"},
+		"gemini-cli":  {"mcp", "add", "--scope", "user", "--transport", "stdio", "trmm-mcp", binary, "--", "-standalone"},
+		"opencode":    {"mcp", "add", "trmm-mcp", "--global", "--", binary, "-standalone"},
 	}
 	for _, item := range report.Plans {
 		if item.Action != "would-register" {
@@ -61,6 +63,7 @@ func TestBuildFilePlans(t *testing.T) {
 		{ID: "claude-desktop", Name: "Claude Desktop", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{config}},
 		{ID: "cursor", Name: "Cursor", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{"cursor-mcp.json"}},
 		{ID: "windsurf", Name: "Windsurf", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{"windsurf-mcp.json"}},
+		{ID: "antigravity", Name: "Google Antigravity", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{"antigravity-mcp.json"}},
 	}
 	report, err := Build(Request{BinaryPath: binary, Clients: detected})
 	if err != nil {
@@ -181,7 +184,7 @@ args = ["--other"]
 	report, err := Build(Request{
 		BinaryPath: binary,
 		Clients: []clients.Client{{
-			ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe",
+			ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", Version: "0.146.1", VersionStatus: "supported",
 			SupportLevel: "cli-managed", ConfigPaths: []string{config},
 		}},
 	})
@@ -230,8 +233,10 @@ func TestIntegratedPlansCarryPermissionForEveryApplyAdapter(t *testing.T) {
 	binary := testBinary(t)
 	dir := t.TempDir()
 	clientsToPlan := []clients.Client{
-		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(dir, "claude.json")}},
-		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", ConfigPaths: []string{filepath.Join(dir, "config.toml")}},
+		{ID: "claude-code", Name: "Claude Code", Detected: true, Executable: "claude.exe", SupportLevel: "cli-managed", Version: "2.1.332", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(dir, "claude.json")}},
+		{ID: "codex-cli", Name: "Codex CLI", Detected: true, Executable: "codex.exe", SupportLevel: "cli-managed", Version: "0.146.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(dir, "config.toml")}},
+		{ID: "gemini-cli", Name: "Gemini CLI", Detected: true, Executable: "gemini.cmd", SupportLevel: "cli-managed", Version: "0.74.1", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(dir, "settings.json")}},
+		{ID: "opencode", Name: "OpenCode", Detected: true, Executable: "opencode.cmd", SupportLevel: "cli-managed", Version: "2.6.4", VersionStatus: "supported", ConfigPaths: []string{filepath.Join(dir, "opencode.json")}},
 		{ID: "claude-desktop", Name: "Claude Desktop", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "desktop.json")}},
 		{ID: "cursor", Name: "Cursor", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "cursor.json")}},
 		{ID: "windsurf", Name: "Windsurf", Detected: true, SupportLevel: "file-managed", ConfigPaths: []string{filepath.Join(dir, "windsurf.json")}},
@@ -256,7 +261,7 @@ func TestIntegratedPlansCarryPermissionForEveryApplyAdapter(t *testing.T) {
 			if item.Environment["TRMM_ALLOW_WRITE"] != wantValue {
 				t.Errorf("%s env=%v", item.ClientID, item.Environment)
 			}
-			if item.ClientID == "claude-code" || item.ClientID == "codex-cli" {
+			if item.ClientID == "claude-code" || item.ClientID == "codex-cli" || item.ClientID == "gemini-cli" || item.ClientID == "opencode" {
 				joined := strings.Join(item.Arguments, " ")
 				if !strings.Contains(joined, "TRMM_ALLOW_WRITE="+wantValue) {
 					t.Errorf("%s CLI args lack permission env: %v", item.ClientID, item.Arguments)

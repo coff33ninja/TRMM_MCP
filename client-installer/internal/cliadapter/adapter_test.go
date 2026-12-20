@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,15 +16,37 @@ type fakeRunner struct {
 	calls         [][]string
 	versionOutput []byte
 	run           func(executable string, args []string) error
+	environment   map[string]string
+}
+
+func (f *fakeRunner) RunWithEnv(ctx context.Context, executable string, environment map[string]string, args ...string) ([]byte, []byte, error) {
+	f.environment = environment
+	return f.Run(ctx, executable, args...)
+}
+
+func stagedPathForTest(id string, environment map[string]string) string {
+	if id == "claude-code" {
+		return filepath.Join(environment["CLAUDE_CONFIG_DIR"], ".claude.json")
+	}
+	switch id {
+	case "codex-cli":
+		return filepath.Join(environment["CODEX_HOME"], "config.toml")
+	case "gemini-cli":
+		return filepath.Join(environment["GEMINI_CLI_HOME"], ".gemini", "settings.json")
+	case "opencode":
+		return filepath.Join(environment["OPENCODE_CONFIG_DIR"], "opencode.json")
+	default:
+		return ""
+	}
 }
 
 func (f *fakeRunner) Run(_ context.Context, executable string, args ...string) ([]byte, []byte, error) {
 	f.calls = append(f.calls, append([]string{executable}, args...))
-	if len(args) == 1 && args[0] == "--version" {
+	if (len(args) == 1 && args[0] == "--version") || (len(args) == 2 && strings.HasSuffix(args[0], "gemini.js") && args[1] == "--version") {
 		if len(f.versionOutput) > 0 {
 			return f.versionOutput, nil, nil
 		}
-		return []byte("Claude Code 2.1.332\ncodex-cli 0.146.1"), nil, nil
+		return []byte("Claude Code 2.1.332\ncodex-cli 0.146.1\nopencode v2.6.4\n0.74.1"), nil, nil
 	}
 	if f.run != nil {
 		if err := f.run(executable, args); err != nil {
@@ -65,6 +88,8 @@ func TestBuildAddArgs(t *testing.T) {
 	}{
 		{"claude-code", []string{"mcp", "add", "--transport", "stdio", "--scope", "user", "trmm-mcp", "--", binary, "-standalone"}},
 		{"codex-cli", []string{"mcp", "add", "trmm-mcp", "--", binary, "-standalone"}},
+		{"gemini-cli", []string{"mcp", "add", "--scope", "user", "--transport", "stdio", "trmm-mcp", binary, "--", "-standalone"}},
+		{"opencode", []string{"mcp", "add", "trmm-mcp", "--global", "--", binary, "-standalone"}},
 	}
 	for _, tt := range tests {
 		got, err := BuildAddArgs(tt.id, "trmm-mcp", binary, []string{"-standalone"})
@@ -82,9 +107,12 @@ func TestBuildAddArgs(t *testing.T) {
 func TestApplyAndUndoRestoresExactBytes(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	before, _ := os.ReadFile(config)
-	runner := &fakeRunner{run: func(_ string, _ []string) error {
-		return os.WriteFile(config, []byte("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
-	}}
+	runner := &fakeRunner{}
+	runner.run = func(_ string, _ []string) error {
+		stage := stagedPathForTest("codex-cli", runner.environment)
+		content := fmt.Sprintf("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '%s'\nargs = [\"-standalone\"]\n", binary)
+		return os.WriteFile(stage, []byte(content), 0o600)
+	}
 	result, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +155,7 @@ func TestCodexPreflightRefusesExistingDifferentRegistration(t *testing.T) {
 func TestClaudePreflightRecognizesIdenticalRegistration(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	config = filepath.Join(filepath.Dir(config), "claude.json")
-	entry, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"trmm-mcp": map[string]any{"command": binary, "args": []string{"-standalone"}}}})
+	entry, err := json.Marshal(map[string]any{"theme": "dark", "mcpServers": map[string]any{"trmm-mcp": map[string]any{"command": binary, "args": []string{"-standalone"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,9 +200,12 @@ env = { TOKEN = "secret" }
 
 func TestUndoRefusesPostApplyEdits(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
-	runner := &fakeRunner{run: func(_ string, _ []string) error {
-		return os.WriteFile(config, []byte("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"), 0o600)
-	}}
+	runner := &fakeRunner{}
+	runner.run = func(_ string, _ []string) error {
+		stage := stagedPathForTest("codex-cli", runner.environment)
+		content := fmt.Sprintf("model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '%s'\nargs = [\"-standalone\"]\n", binary)
+		return os.WriteFile(stage, []byte(content), 0o600)
+	}
 	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err != nil {
 		t.Fatal(err)
 	}
@@ -198,25 +229,22 @@ func TestApplyRejectsCLIThatReportsSuccessWithoutChangingConfig(t *testing.T) {
 		}
 	}
 	runner := &fakeRunner{}
-	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err == nil || !strings.Contains(err.Error(), "did not change the expected config") {
+	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err == nil || !strings.Contains(err.Error(), "did not create the isolated configuration") {
 		t.Fatalf("expected no-change failure, got %v", err)
 	}
-	if _, err := os.Stat(backup); err != nil {
-		t.Fatalf("recovery backup should be retained: %v", err)
-	}
-	if _, err := Undo(backup); err != nil {
-		t.Fatalf("undo of unchanged absent config should be a safe no-op: %v", err)
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("no live change means no transaction backup: %v", err)
 	}
 }
 
-func TestApplyPreservesBackupOnCLIError(t *testing.T) {
+func TestApplyLeavesLiveProfileUntouchedOnCLIError(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
 	runner := &fakeRunner{run: func(_ string, _ []string) error { return errors.New("client rejected registration") }}
 	if _, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"}); err == nil {
 		t.Fatal("expected CLI error")
 	}
-	if _, err := os.Stat(backup); err != nil {
-		t.Fatalf("pre-change backup should remain for recovery: %v", err)
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("failed staged CLI must not create a transaction backup: %v", err)
 	}
 }
 
@@ -287,7 +315,8 @@ func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			runner := &fakeRunner{run: func(_ string, args []string) error {
+			runner := &fakeRunner{}
+			runner.run = func(_ string, args []string) error {
 				joined := strings.Join(args, " ")
 				if !strings.Contains(joined, "TRMM_ALLOW_WRITE=true") {
 					t.Fatalf("CLI arguments omitted selected permission: %v", args)
@@ -295,11 +324,12 @@ func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
 				if id == "claude-code" {
 					entry := map[string]any{"type": "stdio", "command": binary, "args": serverArgs, "env": env}
 					payload, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"trmm-mcp": entry}})
-					return os.WriteFile(config, payload, 0o600)
+					return os.WriteFile(stagedPathForTest(id, runner.environment), payload, 0o600)
 				}
 				content := "model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-config\", \"C:/secure/trmm-mcp.toml\"]\n[mcp_servers.trmm-mcp.env]\nTRMM_ALLOW_WRITE = \"true\"\n"
-				return os.WriteFile(config, []byte(content), 0o600)
-			}}
+				return os.WriteFile(stagedPathForTest(id, runner.environment), []byte(content), 0o600)
+			}
+
 			result, err := ApplyWithEnv(context.Background(), runner, id, cli, config, backup, "trmm-mcp", binary, serverArgs, env)
 			if err != nil {
 				t.Fatal(err)
@@ -320,26 +350,24 @@ func TestApplyWithEnvPersistsPermissionForBothCLIAdapters(t *testing.T) {
 
 func TestApplyRejectsConcurrentUnrelatedClientEdit(t *testing.T) {
 	cli, binary, config, backup := fixture(t)
-	runner := &fakeRunner{run: func(_ string, _ []string) error {
-		content := "model = \"changed-by-client\"\n\n[mcp_servers.trmm-mcp]\ncommand = \"C:/tools/trmm-mcp.exe\"\nargs = [\"-standalone\"]\n"
-		return os.WriteFile(config, []byte(content), 0o600)
-	}}
+	runner := &fakeRunner{}
+	runner.run = func(_ string, _ []string) error {
+		content := fmt.Sprintf("model = \"changed-by-client\"\n\n[mcp_servers.trmm-mcp]\ncommand = '%s'\nargs = [\"-standalone\"]\n", binary)
+		return os.WriteFile(stagedPathForTest("codex-cli", runner.environment), []byte(content), 0o600)
+	}
 	result, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
-	if err == nil || !strings.Contains(err.Error(), "unrelated configuration") {
+	if err == nil || !strings.Contains(err.Error(), "changed unrelated settings") {
 		t.Fatalf("expected unrelated concurrent edit refusal, result=%#v err=%v", result, err)
 	}
-	if result.Status != "recovery-required" {
-		t.Fatalf("status=%q, want recovery-required", result.Status)
+	if result.Status != "" {
+		t.Fatalf("rejected staging should not report an applied transaction: %#v", result)
 	}
-	if _, err := os.Stat(backup); err != nil {
-		t.Fatalf("recovery backup was not retained: %v", err)
-	}
-	if _, err := Undo(backup); err == nil || !strings.Contains(err.Error(), "invalid CLI transaction backup") {
-		t.Fatalf("recovery-required transaction must not auto-rollback unrelated edits: %v", err)
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("invalid staged output must not create a transaction backup: %v", err)
 	}
 	current, err := os.ReadFile(config)
-	if err != nil || !strings.Contains(string(current), "changed-by-client") {
-		t.Fatalf("concurrent edit was not preserved: %s err=%v", current, err)
+	if err != nil || !strings.Contains(string(current), "model = \"test\"") {
+		t.Fatalf("live config should remain unchanged after rejected staged output: %s err=%v", current, err)
 	}
 }
 
@@ -374,5 +402,154 @@ func TestApplyRefusesUnverifiedCLIVersionBeforeWriting(t *testing.T) {
 	}
 	if _, err := os.Stat(backup); !os.IsNotExist(err) {
 		t.Fatalf("unsupported version must not create transaction backup: %v", err)
+	}
+}
+
+func TestApplyMergesStagedRegistrationIntoLatestLiveConfig(t *testing.T) {
+	cli, binary, config, backup := fixture(t)
+	original, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	runner.run = func(_ string, _ []string) error {
+		liveDuringStage, err := os.ReadFile(config)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(liveDuringStage, original) {
+			t.Fatal("native CLI was allowed to modify the live profile during staging")
+		}
+		staged := "model = \"test\"\n\n[mcp_servers.trmm-mcp]\ncommand = '" + binary + "'\nargs = [\"-standalone\"]\n"
+		if err := os.WriteFile(stagedPathForTest("codex-cli", runner.environment), []byte(staged), 0o600); err != nil {
+			return err
+		}
+		// Simulate an editor changing an unrelated live setting while the CLI
+		// operates in its isolated profile. The merge must preserve this edit.
+		return os.WriteFile(config, []byte("model = \"edited-during-stage\"\nother_setting = true\n"), 0o600)
+	}
+	result, err := Apply(context.Background(), runner, "codex-cli", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "applied" {
+		t.Fatalf("status=%q", result.Status)
+	}
+	applied, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(applied), "edited-during-stage") || !strings.Contains(string(applied), "other_setting = true") || !strings.Contains(string(applied), "[mcp_servers.trmm-mcp]") {
+		t.Fatalf("merge failed to preserve latest unrelated settings and add MCP entry:\n%s", applied)
+	}
+	if _, err := Undo(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(restored), "edited-during-stage") || strings.Contains(string(restored), "[mcp_servers.trmm-mcp]") {
+		t.Fatalf("undo did not restore the latest pre-commit document:\n%s", restored)
+	}
+}
+
+func TestApplyMergesClaudeStagedRegistrationIntoLatestLiveConfig(t *testing.T) {
+	cli, binary, config, backup := fixture(t)
+	config = filepath.Join(filepath.Dir(config), "claude.json")
+	original := []byte(`{"theme":"dark","mcpServers":{}}`)
+	if err := os.WriteFile(config, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	runner.run = func(_ string, _ []string) error {
+		live, err := os.ReadFile(config)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(live, original) {
+			t.Fatal("Claude CLI modified the live profile during staging")
+		}
+		entry := map[string]any{"type": "stdio", "command": binary, "args": []string{"-standalone"}}
+		payload, _ := json.Marshal(map[string]any{"theme": "dark", "mcpServers": map[string]any{"trmm-mcp": entry}})
+		if err := os.WriteFile(stagedPathForTest("claude-code", runner.environment), payload, 0o600); err != nil {
+			return err
+		}
+		return os.WriteFile(config, []byte(`{"theme":"light","mcpServers":{}}`), 0o600)
+	}
+	result, err := Apply(context.Background(), runner, "claude-code", cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "applied" {
+		t.Fatalf("status=%q", result.Status)
+	}
+	applied, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(applied), `"theme": "light"`) || !strings.Contains(string(applied), `"trmm-mcp"`) {
+		t.Fatalf("Claude merge did not preserve latest unrelated JSON and add the MCP entry:\n%s", applied)
+	}
+	if _, err := Undo(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(restored), `"theme":"light"`) || strings.Contains(string(restored), `"trmm-mcp"`) {
+		t.Fatalf("Claude undo did not restore latest pre-commit JSON:\n%s", restored)
+	}
+}
+
+func TestApplyAndUndoStagedGeminiAndOpenCodeProfiles(t *testing.T) {
+	for _, tc := range []struct{ id, version, configName string }{
+		{"gemini-cli", "0.74.1", "settings.json"},
+		{"opencode", "2.6.4", "opencode.json"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			cli, binary, config, backup := fixture(t)
+			config = filepath.Join(filepath.Dir(config), tc.configName)
+			original := []byte("{\"theme\":\"dark\"}\n")
+			if err := os.WriteFile(config, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runner := &fakeRunner{versionOutput: []byte(tc.version)}
+			runner.run = func(_ string, args []string) error {
+				stagePath := stagedPathForTest(tc.id, runner.environment)
+				var staged []byte
+				if tc.id == "gemini-cli" {
+					staged, _ = json.Marshal(map[string]any{"theme": "dark", "mcpServers": map[string]any{"trmm-mcp": map[string]any{"command": binary, "args": []string{"-standalone"}}}})
+				} else {
+					staged, _ = json.Marshal(map[string]any{"theme": "dark", "mcp": map[string]any{"servers": map[string]any{"trmm-mcp": map[string]any{"type": "local", "command": []string{binary, "-standalone"}}}}})
+				}
+				if err := os.WriteFile(stagePath, staged, 0o600); err != nil {
+					return err
+				}
+				return os.WriteFile(config, []byte("{\"theme\":\"light\"}\n"), 0o600)
+			}
+			result, err := Apply(context.Background(), runner, tc.id, cli, config, backup, "trmm-mcp", binary, []string{"-standalone"})
+			if err != nil {
+				t.Fatalf("apply failed: %#v: %v", result, err)
+			}
+			if result.Status != "applied" {
+				t.Fatalf("status=%q", result.Status)
+			}
+			status, reason, err := Inspect(tc.id, config, "trmm-mcp", binary, []string{"-standalone"})
+			if err != nil || status != "already-managed" {
+				t.Fatalf("inspect status=%q reason=%q err=%v", status, reason, err)
+			}
+			if _, err := Undo(backup); err != nil {
+				t.Fatal(err)
+			}
+			restored, err := os.ReadFile(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(restored) != "{\"theme\":\"light\"}\n" {
+				t.Fatalf("undo failed to restore latest pre-commit config: %s", restored)
+			}
+		})
 	}
 }

@@ -13,6 +13,8 @@ func TestRealCLIApplyUndoInDisposableProfiles(t *testing.T) {
 	}{
 		{"claude-code", "TRMM_TEST_CLAUDE_PATH", "CLAUDE_CONFIG_DIR", ".claude.json"},
 		{"codex-cli", "TRMM_TEST_CODEX_PATH", "CODEX_HOME", "config.toml"},
+		{"gemini-cli", "TRMM_TEST_GEMINI_PATH", "GEMINI_CLI_HOME", filepath.Join(".gemini", "settings.json")},
+		{"opencode", "TRMM_TEST_OPENCODE_PATH", "OPENCODE_CONFIG_DIR", "opencode.json"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
@@ -29,11 +31,12 @@ func TestRealCLIApplyUndoInDisposableProfiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			name := "trmm-mcp-integration-test"
-			result, err := ApplyWithEnv(context.Background(), ExecRunner{}, tc.id, cliPath, configPath, backupPath, name, binary, []string{"-test.run=^$"}, nil)
+			permissionEnv := map[string]string{"TRMM_ALLOW_WRITE": "false"}
+			result, err := ApplyWithEnv(context.Background(), ExecRunner{}, tc.id, cliPath, configPath, backupPath, name, binary, []string{"-test.run=^$"}, permissionEnv)
 			if err != nil {
 				t.Fatalf("real CLI apply failed: %#v: %v", result, err)
 			}
-			status, reason, err := InspectWithEnv(tc.id, configPath, name, binary, []string{"-test.run=^$"}, nil)
+			status, reason, err := InspectWithEnv(tc.id, configPath, name, binary, []string{"-test.run=^$"}, permissionEnv)
 			if err != nil || status != "already-managed" {
 				t.Fatalf("real CLI did not persist the expected registration: status=%q reason=%q err=%v", status, reason, err)
 			}

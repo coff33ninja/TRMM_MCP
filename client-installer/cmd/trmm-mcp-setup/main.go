@@ -203,8 +203,8 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "apply requires --yes and does not accept positional arguments")
 		os.Exit(2)
 	}
-	if !cliadapter.Supported(*clientID) && *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" {
-		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Claude Desktop, Cursor and Windsurf")
+	if !cliadapter.Supported(*clientID) && *clientID != "claude-desktop" && *clientID != "cursor" && *clientID != "windsurf" && *clientID != "antigravity" {
+		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Gemini CLI, OpenCode, Claude Desktop, Cursor, Windsurf and Google Antigravity")
 		os.Exit(2)
 	}
 	detected := clients.NewDetector().DetectAll()
@@ -250,9 +250,9 @@ func applyRegistration(args []string) {
 			fmt.Fprintln(os.Stderr, "selected client CLI or configuration path was not detected")
 			os.Exit(2)
 		}
-		result, err = cliadapter.ApplyWithEnv(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, selected.ConfigPaths[0], *backup, *name, *binary, serverArgs, environment)
+		result, err = cliadapter.ApplyWithEnv(context.Background(), cliadapter.ExecRunner{}, *clientID, selected.Executable, preferredClientConfigPath(*selected), *backup, *name, *binary, serverArgs, environment)
 	} else {
-		result, err = configedit.ApplyWithEnv(selected.ConfigPaths[0], *backup, *name, *binary, serverArgs, environment)
+		result, err = configedit.ApplyWithEnv(preferredClientConfigPath(*selected), *backup, *name, *binary, serverArgs, environment)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -264,6 +264,16 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func preferredClientConfigPath(client clients.Client) string {
+	if len(client.ExistingConfigPaths) > 0 {
+		return client.ExistingConfigPaths[0]
+	}
+	if len(client.ConfigPaths) > 0 {
+		return client.ConfigPaths[0]
+	}
+	return ""
 }
 
 func selectPermission(mode, requested string) (string, error) {
@@ -350,13 +360,13 @@ func usage() {
 Usage:
   trmm-mcp-setup detect [--json]
   trmm-mcp-setup plan --binary <absolute-path> [--client ID|all] [--mode standalone|integrated] [--permission read-only|write-enabled] [--config PATH] [--json]
-  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf> --binary PATH --backup PATH --yes [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--name NAME]
+  trmm-mcp-setup apply --client <claude-code|codex-cli|claude-desktop|cursor|windsurf|antigravity> --binary PATH --backup PATH --yes [--mode standalone|integrated] [--config PATH] [--permission read-only|write-enabled] [--name NAME]
   trmm-mcp-setup undo --backup PATH
   trmm-mcp-setup version
   trmm-mcp-setup help
 
 detect and plan are read-only. Integrated plan previews default to read-only unless --permission is supplied. Integrated apply asks for read-only or write-enabled permission unless --permission is supplied; non-interactive runs must pass it explicitly. apply also requires --yes and a separate backup path.
 undo restores only when the configuration has not changed since apply.
-Apply/undo support Claude Code and Codex CLI through their official CLIs, plus Claude Desktop, Cursor and Windsurf JSON configs. CLI transactions use exact config snapshots and refuse rollback after subsequent edits.
+Apply/undo support Claude Code, Codex CLI, Gemini CLI and OpenCode through staged official CLIs, plus Claude Desktop, Cursor, Windsurf and Google Antigravity JSON configs. CLI transactions use exact config snapshots and refuse rollback after subsequent edits. Gemini and OpenCode npm command shims are resolved to direct executable invocations; arbitrary shell shims are refused.
 `) + "\n")
 }

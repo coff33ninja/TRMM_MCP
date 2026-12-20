@@ -26,6 +26,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "functions" {
+		if err := runFunctions(os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "trmm-mcp functions:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "update" {
 		if err := updatercli.Run(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "trmm-mcp update:", err)

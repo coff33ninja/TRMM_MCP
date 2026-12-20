@@ -1,6 +1,6 @@
 # AI Client Installer Specification
 
-Status: implemented for Claude Code, Codex CLI, Claude Desktop, Cursor and Windsurf. The separate installer remains opt-in; the core MCP server never modifies client configuration. OpenCode and VS Code are detection/plan-only.
+Status: implemented for Claude Code, Codex CLI, Gemini CLI, OpenCode, Claude Desktop, Cursor, Windsurf and Google Antigravity. All four CLI adapters use isolated staged native-CLI execution and merge only the validated registration into the latest live document. OpenCode JSONC remains detection/plan-only pending comment-preserving edit support. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace-level scope remains opt-in and not automatic. The separate installer remains opt-in; the core MCP server never modifies client configuration.
 
 ## 1. Purpose
 
@@ -77,9 +77,10 @@ The Linux operation requires filesystem support for `RENAME_EXCHANGE` and
 These primitives preserve the version present at the replacement point, but
 they cannot stop a process that already holds a writable handle from continuing
 to modify the displaced inode, or prevent writes through memory-mapped views.
-CLI adapters still invoke native client commands against live profiles and
-perform semantic post-checks; they do not yet have the same displaced-version
-transaction. Non-Linux Unix retains an optimistic check/rename fallback.
+Claude Code and Codex CLI invoke native client commands against isolated
+temporary profiles, validate the staged registration, merge only that entry
+into the latest live document and commit through displaced-version verification.
+All four CLI-managed adapters have passed disposable-profile integration tests; non-Linux Unix retains an optimistic check/rename fallback.
 Installer sidecar locks coordinate this installer, not arbitrary editors or
 client processes. Undo remains SHA-256 guarded. Unix writes sync the containing
 directory after backup creation, replacement and removal. Windows
@@ -93,7 +94,7 @@ directory after backup creation, replacement and removal. Windows
 10. **Report partial failure:** one client failing must not prevent successful
     work with other clients. Return per-client status and a safe recovery step.
 
-Implemented for Claude Desktop, Cursor and Windsurf: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. Claude Code and Codex CLI also have backed-up apply/undo adapters using their official native CLIs. The installer independently inspects Claude's user-scope JSON and Codex's `mcp_servers` TOML table before invoking the CLI; an existing different entry is a hard conflict. This independent check is required because the installed Codex CLI accepts a repeated name and can replace the prior entry. CLI transactions snapshot the exact pre-change config bytes, store a post-change hash and refuse undo after later edits. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured. OpenCode and VS Code remain detection/plan only. JSON formatting is normalized on file-adapter apply; exact original bytes are restored on undo.
+Implemented for Claude Desktop, Cursor, Windsurf and Google Antigravity: read-only conflict inspection plus explicit `apply` and `undo` transactions. Apply refuses malformed/duplicate-key JSON and any existing server-name collision, preserves unrelated JSON values and original file permissions, writes a same-directory temporary file, and records the exact original bytes in a transaction backup (0600 on POSIX; Windows inherits the parent directory ACL, so the backup belongs in a user-private directory). Undo verifies the post-apply SHA-256 before restoring; if the user or client changed the file after apply, undo refuses to overwrite those changes. A missing original config is removed on undo. Claude Code, Codex CLI, Gemini CLI and OpenCode have backed-up apply/undo adapters using their official native CLIs and isolated profile overrides. The installer independently inspects Claude's user-scope JSON and Codex's `mcp_servers` TOML table before invoking the CLI; an existing different entry is a hard conflict. This independent check is required because the installed Codex CLI accepts a repeated name and can replace the prior entry. CLI transactions snapshot the latest live config immediately before commit, store a post-change hash and refuse undo after later edits. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are used only for temporary staging profiles during apply. OpenCode and Gemini CLI now use staged native-CLI apply/undo. OpenCode's strict JSON config is supported; JSONC is detected but remains preview-only to avoid dropping comments. Google Antigravity uses the guarded JSON file adapter for its documented global MCP config; workspace scope remains outside automatic apply. JSON formatting is normalized on file-adapter apply; exact original bytes are restored on undo.
 
 ## 4. CLI contract
 
@@ -159,9 +160,11 @@ Each adapter must implement the same conceptual operations:
 - `Doctor()`: test file access and client-specific configuration validity.
 
 Adapters must declare supported client versions and the source of their
-configuration contract. The current CLI apply gate uses exact, inclusive point
-ranges established by disposable-profile tests: Claude Code `2.1.332` and
-Codex CLI `0.146.1`. Detection reports the installed version; plans remain
+configuration contract. The implemented `ClientAdapter` interface separates
+client-specific command construction, inspection, staged validation and merge
+from the shared transaction engine. Registry entries can be preview-only; only
+adapters with a tested compatibility range and passing disposable-profile tests
+are returned as executable apply adapters. The current CLI apply gate uses exact, inclusive point ranges established by disposable-profile tests: Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI `0.74.1` and OpenCode `2.6.4`. All four use isolated native-CLI profiles. Unknown versions remain disabled until their own real-client profile tests establish a supported range. Detection reports the installed version; plans remain
 detection-only and apply fails closed when the version is unknown or outside
 its tested range. Expand a range only after the corresponding real-client test
 passes against that version.
@@ -179,19 +182,20 @@ is per adapter, not a blanket claim that every version of a client works.
 |---|---|---|---|
 | Claude Code | Official CLI adapter | User | Prefer `claude mcp add/list/remove`; validate installed CLI syntax and version. |
 | Codex CLI | Official CLI adapter, TOML fallback | User | `~/.codex/config.toml`; preserve unrelated TOML settings. |
-| OpenCode | Official CLI adapter, JSONC fallback | Global/user | Current config uses `mcp.servers`; user config is `~/.config/opencode/opencode.json(c)` (Windows: `%USERPROFILE%\.config\opencode`). Do not write the legacy top-level server map. |
+| OpenCode | Staged official CLI adapter | Global/user | Current config uses `mcp.servers`; `OPENCODE_CONFIG_DIR` isolates global config. Strict JSON `opencode.json` is supported; JSONC remains detection-only until comment-preserving edits are implemented. |
+| Gemini CLI | Staged official CLI adapter | User | `GEMINI_CLI_HOME` isolates `~/.gemini/settings.json`; native `gemini mcp add --scope user`. |
 | VS Code + Copilot | Official `code --add-mcp` or profile flow | User | Editor-managed profile config is distinct from Copilot CLI portable config. |
 | Claude Desktop | JSON file adapter | User | Windows `%APPDATA%/Claude/claude_desktop_config.json`; platform paths from official docs. |
 | Cursor | JSON file adapter | Global/user | Global `~/.cursor/mcp.json`; workspace config is opt-in only. |
 | Windsurf | JSON file adapter | User | `~/.codeium/windsurf/mcp_config.json`. |
+| Google Antigravity | JSON file adapter | Global/user | `~/.gemini/config/mcp_config.json`; workspace `.agents/mcp_config.json` is not changed automatically. |
 
-The first plan preview emits these client-native argument forms for the CLI
-adapters: Claude Code uses `claude mcp add --transport stdio --scope user`,
-Codex CLI uses `codex mcp add`, OpenCode uses `opencode mcp add --global`, and
-VS Code uses `code --add-mcp` with its documented JSON payload. These forms
-were checked against the installed Claude Code, Codex and OpenCode CLI help
-on the development machine and the current VS Code documentation. The preview
-is not an apply operation and does not inspect existing registrations.
+The implemented plan preview emits client-native argument forms only for
+adapters whose plan/apply path is enabled: Claude Code uses
+`claude mcp add --transport stdio --scope user`, Codex CLI uses
+`codex mcp add`, and VS Code previews `code --add-mcp` with its documented JSON
+payload. OpenCode uses `opencode mcp add --global`; Gemini CLI uses `gemini mcp add --scope user --transport stdio`. Both commands have passed isolated-profile apply/inspect/undo tests at the exact versions listed above. The preview is not an apply operation and does not
+modify configuration.
 
 On Windows, some clients expose `.cmd` launch shims. The current CLI apply
 runner requires a native executable and refuses `.cmd`/`.bat` shims rather than
@@ -200,9 +204,11 @@ encoder is required before adding shim-based adapters.
 
 ### Later adapters, detection-only until tested
 
+- Gemini CLI: `~/.gemini/settings.json`; the `GEMINI_CLI_HOME` environment
+  variable provides a documented isolated user profile for staged native CLI
+  registration. The adapter remains preview-only until real-client tests pass.
 - GitHub Copilot CLI: `~/.copilot/mcp-config.json` or
   `COPILOT_HOME/mcp-config.json`.
-- Gemini CLI: `~/.gemini/settings.json`.
 - Cline and Roo Code: extension-managed settings and version-specific paths.
 - Continue: YAML files under `.continue/mcpServers/`.
 - Goose: YAML extension configuration.
@@ -274,7 +280,7 @@ Instead perform a three-way comparison and require human resolution.
 
 1. Specification and support matrix (this document).
 2. Separate Go module, JSON output schema and fake-client fixtures.
-3. Read-only detection for the first seven clients.
+3. Read-only detection for the initial client matrix, expanded as documented adapters are verified.
 4. Deterministic dry-run plans and conflict reporting.
 5. One adapter at a time: CLI-managed clients first, then file-managed clients.
 6. Apply/undo transactions and disposable-profile integration tests.
@@ -287,6 +293,8 @@ Instead perform a three-way comparison and require human resolution.
 - [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 - [VS Code: Add and use MCP servers](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
 - [OpenCode MCP servers](https://opencode.ai/docs/mcp-servers)
+- [Gemini CLI MCP server setup](https://geminicli.com/docs/tools/mcp-server/)
+- [Google Antigravity MCP configuration](https://antigravity.google/docs/mcp/)
 - [OpenCode configuration locations](https://opencode.ai/docs/config)
 - [OpenAI Codex / Docs MCP setup](https://developers.openai.com/learn/docs-mcp)
 - [OpenAI: Add a custom MCP server to ChatGPT](https://developers.openai.com/api/docs/guides/custom-mcp-server)

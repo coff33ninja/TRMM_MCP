@@ -255,6 +255,13 @@ func readDisplacedRegular(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+// ReplaceSnapshot atomically replaces path only when its current existence and bytes
+// still match the supplied snapshot. It is intended for adapters that build a
+// validated merged document outside this package.
+func ReplaceSnapshot(path string, data []byte, mode os.FileMode, expectedExists bool, expected []byte) error {
+	return atomicReplaceSnapshot(path, data, mode, expectedExists, expected)
+}
+
 func atomicReplaceSnapshot(path string, data []byte, mode os.FileMode, expectedExists bool, expected []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".trmm-mcp-*.tmp")

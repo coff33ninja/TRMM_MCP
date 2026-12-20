@@ -203,7 +203,7 @@ Release safety: main is pushed and clean. `v0.1.0-rc.1` is retained as an unpubl
 - Fixed the release workflow to pass the correct GoReleaser Windows binary paths into the MSI builder. Added CI smoke coverage for both MSI architectures; actionlint and equivalent local cross-build/package commands passed. GitHub CI still needs to validate this worktree.
 - Generated the RC2 release manifest locally from private GitHub release metadata and its six checksummed assets. The JSON parsed and the manifest identified the correct tag and prerelease channel; RC2 was not modified. The RC2 manifest is not signed. The release workflow is now configured to sign future manifests with Cosign keyless GitHub OIDC, verify the exact release-workflow/tag identity, and upload the Sigstore bundle. A real tagged run is still required.
 - The MSI packages are unsigned developer installers. Do not describe them as Authenticode-signed or as carrying a verified Windows publisher identity.
-- Added the separate `client-installer` Go module with read-only detection and registration-plan previews for seven AI clients. Claude Desktop, Cursor and Windsurf JSON adapters and Claude Code/Codex CLI adapters support explicit backed-up apply/undo transactions with conflict checks and hash-guarded rollback. OpenCode and VS Code remain detection/plan only.
+- Added the separate `client-installer` Go module with read-only detection and registration-plan previews for AI clients. Claude Desktop, Cursor, Windsurf and Antigravity JSON adapters and Claude Code, Codex CLI, Gemini CLI and OpenCode staged CLI adapters support explicit backed-up apply/undo transactions with conflict checks and hash-guarded rollback. OpenCode JSONC remains preview-only until comment-preserving edits are implemented.
 - At the time of this initial audit pass, no files had been staged, committed or pushed. Subsequent implementation and verification are recorded in the addendum below.
 
 ## Latest verification addendum (2026-12-13)
@@ -279,9 +279,13 @@ file displaced at replacement time; Linux uses `renameat2(RENAME_EXCHANGE)`
 and inspects the displaced inode. If the displaced bytes differ from the
 original snapshot, the installer retains a conflict copy and returns an error.
 Creation of a previously absent file uses no-replace semantics. CLI adapters
-still invoke native client commands against live profiles and perform semantic
-post-checks; non-Linux Unix retains an optimistic check/rename fallback.
-Finding 7 remains **PARTIAL** pending staged CLI invocation and native Linux CI.
+now invoke native client commands against isolated temporary profiles, validate
+staged registrations, merge into the latest live document and commit through
+displaced-version verification. All four CLI-managed clients passed real
+isolated-profile apply/inspect/undo tests at their pinned versions. OpenCode
+JSONC remains preview-only pending comment-preserving edits; non-Linux Unix
+retains an optimistic check/rename fallback. Finding 7 remains **PARTIAL**
+pending native Linux CI and the remaining platform-specific guarantees.
 
 Finding 8 is **COMPLETE**: Windows transaction paths compare case-insensitively
 and a native Windows undo regression test covers alternate casing. Finding 9
@@ -289,8 +293,8 @@ is **IMPLEMENTED; CI VALIDATION PENDING**: Unix backup creation, replacement
 and removal sync the containing directory. Finding 10 is **COMPLETE**: both
 Windows replacement paths preserve the existing target DACL and fail closed;
 native tests verified a custom ACE survives replacement. Finding 11 is
-**COMPLETE FOR THE TESTED VERSIONS**: Claude Code `2.1.332` and Codex CLI
-`0.146.1` passed real executable apply/inspect/undo tests in disposable profiles.
+**COMPLETE FOR THE TESTED VERSIONS**: Claude Code `2.1.332`, Codex CLI
+`0.146.1`, Gemini CLI `0.74.1` and OpenCode `2.6.4` passed real executable apply/inspect/undo tests in disposable profiles.
 Other versions remain detection-only until independently tested.
 
 KUSANAGI Windows amd64 installer-module `go test -count=1 ./...` passed,
@@ -299,3 +303,22 @@ configedit, cliadapter and filelock packages cross-compiled successfully.
 Native Linux directory-fsync execution and root-module CI for this uncommitted
 batch remain pending. Findings 12-14 remain
 open; no stable-release approval is implied.
+
+
+### 2026-12-20: Staged CLI adapter implementation update
+
+Claude Code, Codex CLI, Gemini CLI and OpenCode now register against isolated
+temporary profiles using `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`
+and `OPENCODE_CONFIG_DIR`. The installer validates that only the requested
+MCP registration changed, extracts that entry, merges it into the latest live
+document, and commits through displaced-version verification. The transaction
+backup captures the latest pre-commit document so undo does not discard
+unrelated edits made during staging. Real disposable-profile apply/inspect/undo
+tests passed for Claude Code `2.1.332`, Codex CLI `0.146.1`, Gemini CLI
+`0.74.1` and OpenCode `2.6.4`.
+
+OpenCode JSONC remains preview-only until comment-preserving edits are
+implemented. Google Antigravity uses the guarded JSON file adapter for its
+documented global MCP config; workspace-level scope remains outside automatic
+apply. Finding 7 remains **PARTIAL** pending native Linux CI validation and
+remaining platform-specific replacement guarantees.
