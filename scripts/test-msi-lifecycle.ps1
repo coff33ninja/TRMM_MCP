@@ -43,7 +43,13 @@ try {
         $env:SETUP_BINARY_PATH = $setupPath
         & go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2 package --config nfpm.msi.yaml --packager msi --target $msi
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msi)) { throw "MSI packaging failed for $version" }
-        $packages += $msi
+
+        $enhancedMsi = Join-Path $work "trmm-mcp-$version-enhanced.msi"
+        $sourceHash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+        & (Join-Path $PSScriptRoot 'enhance-msi.ps1') -InputMsi $msi -OutputMsi $enhancedMsi
+        if (-not (Test-Path -LiteralPath $enhancedMsi)) { throw "MSI enhancement did not create an output for $version" }
+        if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $sourceHash) { throw "MSI enhancement modified its source package for $version" }
+        $packages += $enhancedMsi
     }
     $installer = New-Object -ComObject WindowsInstaller.Installer
     $productVersions = @()
@@ -77,16 +83,17 @@ try {
         while ($payloadRow = $payloadView.Fetch()) { $payloadNames += ($payloadRow.StringData(1) -split '\|')[-1] }
         $payloadView.Close()
         foreach ($required in $requiredPayload) { if ($required -notin $payloadNames) { throw "MSI is missing required documentation payload ${required}: $package" } }
-        $licenseView = $db.OpenView('SELECT ' + $tick + 'Dialog_' + $tick + ', ' + $tick + 'Control' + $tick + ', ' + $tick + 'Text' + $tick + ' FROM ' + $tick + 'Control' + $tick)
+        $licenseView = $db.OpenView('SELECT ' + $tick + 'Type' + $tick + ', ' + $tick + 'Text' + $tick + ' FROM ' + $tick + 'Control' + $tick + ' WHERE ' + $tick + 'Dialog_' + $tick + ' = ''WelcomeDlg'' AND ' + $tick + 'Control' + $tick + ' = ''License''')
         $licenseView.Execute()
+        $licenseRow = $licenseView.Fetch()
         $licenseDialog = $false
-        $licenseAcceptance = $false
-        while ($licenseRow = $licenseView.Fetch()) {
-            if ($licenseRow.StringData(1) -eq 'WelcomeDlg' -and $licenseRow.StringData(2) -eq 'License' -and $licenseRow.StringData(3) -match 'MIT License|Permission is hereby granted') { $licenseDialog = $true }
-            if ($licenseRow.StringData(1) -eq 'WelcomeDlg' -and $licenseRow.StringData(2) -eq 'Accept') { $licenseAcceptance = $true }
-        }
+        if ($licenseRow -and $licenseRow.StringData(1) -eq 'ScrollableText' -and $licenseRow.StringData(2) -match 'MIT License|Permission is hereby granted') { $licenseDialog = $true }
         $licenseView.Close()
-        if (-not $licenseDialog -or -not $licenseAcceptance) { throw "MSI does not display its MIT License and acceptance control in the interactive install UI: $package" }
+        $acceptView = $db.OpenView('SELECT ' + $tick + 'Control' + $tick + ' FROM ' + $tick + 'Control' + $tick + ' WHERE ' + $tick + 'Dialog_' + $tick + ' = ''WelcomeDlg'' AND ' + $tick + 'Control' + $tick + ' = ''Accept''')
+        $acceptView.Execute()
+        $licenseAcceptance = $null -ne $acceptView.Fetch()
+        $acceptView.Close()
+        if (-not $licenseDialog -or -not $licenseAcceptance) { throw "MSI does not display a scrollable MIT License and acceptance control in the interactive install UI: $package" }
         $shortcutView = $db.OpenView('SELECT ' + $tick + 'Name' + $tick + ', ' + $tick + 'Arguments' + $tick + ' FROM ' + $tick + 'Shortcut' + $tick)
         $shortcutView.Execute()
         $menuShortcut = $false
