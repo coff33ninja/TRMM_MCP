@@ -6,11 +6,12 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 func showMenu() {
-	info, err := os.Stdin.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Fprintln(os.Stderr, "menu requires an interactive terminal; use help, detect, status, doctor or the documentation files directly")
 		os.Exit(2)
 	}

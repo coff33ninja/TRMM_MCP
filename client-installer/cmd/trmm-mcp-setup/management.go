@@ -113,8 +113,14 @@ func status(args []string) {
 }
 
 func collectStatus(name, clientID string) (statusReport, error) {
-	detected := clients.NewDetector().DetectAll()
-	report := statusReport{SchemaVersion: 1, ServerName: name, Registrations: []registrationState{}, RecoveryBackups: []string{}, RecoveryDirectory: recoveryDirectory(), Notice: "Status is read-only. Environment values are redacted; only key names and the TRMM_ALLOW_WRITE boolean are shown. Undo requires the exact backup path created by apply."}
+	return collectStatusFrom(name, clientID, clients.NewDetector().DetectAll(), recoveryDirectory())
+}
+
+// collectStatusFrom keeps status aggregation independent of host-specific
+// discovery and user-directory rules. This also lets tests exercise recovery
+// association with an explicit client inventory and recovery directory.
+func collectStatusFrom(name, clientID string, detected []clients.Client, recoveryDir string) (statusReport, error) {
+	report := statusReport{SchemaVersion: 1, ServerName: name, Registrations: []registrationState{}, RecoveryBackups: []string{}, RecoveryDirectory: recoveryDir, Notice: "Status is read-only. Environment values are redacted; only key names and the TRMM_ALLOW_WRITE boolean are shown. Undo requires the exact backup path created by apply."}
 	known := false
 	for _, client := range detected {
 		if clientID != "all" && client.ID != clientID {
@@ -581,6 +587,10 @@ type recoveryIndex struct {
 }
 
 func recordRecovery(clientID, serverName string, result any) error {
+	return recordRecoveryAt(recoveryDirectory(), clientID, serverName, result)
+}
+
+func recordRecoveryAt(dir, clientID, serverName string, result any) error {
 	var configPath, backupPath, state string
 	switch value := result.(type) {
 	case configedit.ApplyResult:
@@ -596,7 +606,6 @@ func recordRecovery(clientID, serverName string, result any) error {
 	if !filepath.IsAbs(configPath) || !filepath.IsAbs(backupPath) {
 		return fmt.Errorf("recovery paths must be absolute")
 	}
-	dir := recoveryDirectory()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -624,7 +633,11 @@ func recordRecovery(clientID, serverName string, result any) error {
 }
 
 func removeRecoveryIndex(backupPath string) {
-	entries, err := os.ReadDir(recoveryDirectory())
+	removeRecoveryIndexAt(recoveryDirectory(), backupPath)
+}
+
+func removeRecoveryIndexAt(dir, backupPath string) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
@@ -632,7 +645,7 @@ func removeRecoveryIndex(backupPath string) {
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".recovery.json") {
 			continue
 		}
-		path := filepath.Join(recoveryDirectory(), entry.Name())
+		path := filepath.Join(dir, entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue

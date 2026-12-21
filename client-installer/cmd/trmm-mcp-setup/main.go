@@ -15,6 +15,7 @@ import (
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/clients"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/configedit"
 	"github.com/coff33ninja/trmm-mcp/client-installer/internal/plan"
+	"golang.org/x/term"
 )
 
 var version = "dev"
@@ -222,8 +223,7 @@ func applyRegistration(args []string) {
 		fmt.Fprintln(os.Stderr, "apply supports Claude Code, Codex CLI, Gemini CLI, OpenCode, VS Code, Claude Desktop, Cursor, Windsurf and Google Antigravity")
 		os.Exit(2)
 	}
-	stdinInfo, stdinErr := os.Stdin.Stat()
-	interactive := stdinErr == nil && stdinInfo.Mode()&os.ModeCharDevice != 0
+	interactive := term.IsTerminal(int(os.Stdin.Fd()))
 	if err := requireInstallerAcknowledgements(*acceptLicense, *acknowledgeNotice, interactive, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -314,6 +314,10 @@ func preferredClientConfigPath(client clients.Client) string {
 }
 
 func selectPermission(mode, requested string) (string, error) {
+	return selectPermissionWithIO(mode, requested, term.IsTerminal(int(os.Stdin.Fd())), os.Stdin, os.Stdout)
+}
+
+func selectPermissionWithIO(mode, requested string, interactive bool, input io.Reader, output io.Writer) (string, error) {
 	if mode != "integrated" {
 		if requested != "" {
 			return "", fmt.Errorf("--permission is only valid with --mode integrated")
@@ -329,15 +333,14 @@ func selectPermission(mode, requested string) (string, error) {
 		}
 		return requested, nil
 	}
-	info, err := os.Stdin.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+	if !interactive {
 		return "", fmt.Errorf("integrated mode requires an explicit --permission in non-interactive use")
 	}
-	fmt.Println("Tactical RMM permissions:")
-	fmt.Println("  read-only: inspect and report; state-changing tools remain disabled")
-	fmt.Println("  write-enabled: exposes management tools; consequential actions still require approval")
-	fmt.Print("Choose [R]ead-only or [W]rite-enabled (default: read-only): ")
-	line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
+	fmt.Fprintln(output, "Tactical RMM permissions:")
+	fmt.Fprintln(output, "  read-only: inspect and report; state-changing tools remain disabled")
+	fmt.Fprintln(output, "  write-enabled: exposes management tools; consequential actions still require approval")
+	fmt.Fprint(output, "Choose [R]ead-only or [W]rite-enabled (default: read-only): ")
+	line, readErr := bufio.NewReader(input).ReadString('\n')
 	if readErr != nil && readErr != io.EOF {
 		return "", readErr
 	}

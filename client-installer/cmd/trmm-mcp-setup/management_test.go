@@ -76,8 +76,8 @@ func TestStatusInspectsCodexTOML(t *testing.T) {
 
 func TestRecoveryIndexTracksAndRemovesBackupPath(t *testing.T) {
 	configRoot := t.TempDir()
-	t.Setenv("APPDATA", configRoot)
 	configPath := filepath.Join(configRoot, "Code", "User", "settings.json")
+	recoveryDir := filepath.Join(configRoot, "trmm-mcp", "transactions")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -95,10 +95,10 @@ func TestRecoveryIndexTracksAndRemovesBackupPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := configedit.ApplyResult{ConfigPath: configPath, BackupPath: backupPath, Status: "applied"}
-	if err := recordRecovery("vscode-copilot", "trmm-mcp", result); err != nil {
+	if err := recordRecoveryAt(recoveryDir, "vscode-copilot", "trmm-mcp", result); err != nil {
 		t.Fatal(err)
 	}
-	report, err := collectStatus("trmm-mcp", "all")
+	report, err := collectStatusFrom("trmm-mcp", "all", []clients.Client{{ID: "vscode-copilot", Name: "VS Code", Detected: true, ConfigPaths: []string{configPath}}}, recoveryDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +114,8 @@ func TestRecoveryIndexTracksAndRemovesBackupPath(t *testing.T) {
 	if !found {
 		t.Fatal("status did not associate the recovery backup with the VS Code registration")
 	}
-	removeRecoveryIndex(backupPath)
-	entries, err := os.ReadDir(recoveryDirectory())
+	removeRecoveryIndexAt(recoveryDir, backupPath)
+	entries, err := os.ReadDir(recoveryDir)
 	if err != nil {
 		t.Fatal(err)
 	}
